@@ -25,6 +25,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -73,6 +75,9 @@ func usage() {
 		"    --keylog\t\t TLS key log file (SSLKEYLOGFILE format) to decrypt TLS 1.0-1.3,\n"+
 		"            \t\t including (EC)DHE key exchange\n"+
 		"    --no-rtp\t\t Don't parse RTP/RTCP packets (less CPU, no media in call flow)\n"+
+		"    --output-size\t Rotate the -O file when it reaches this size (K, M, G; default unit M)\n"+
+		"    --output-files\t Keep only this many rotated -O files (default: all)\n"+
+		"    --text-sort\t\t Write -T messages in capture time order, not grouped by dialog\n"+
 		"\n", version.Package)
 }
 
@@ -105,12 +110,17 @@ var longOpts = []getopt.LongOption{
 	{"eep-parse", false, 'E'}, {"quiet", false, 'q'},
 	{"keylog", true, optKeylog},
 	{"no-rtp", false, optNoRTP},
+	{"output-size", true, optOutputSize}, {"output-files", true, optOutputFiles},
+	{"text-sort", false, optTextSort},
 }
 
 // Ids of the long options without a short option
 const (
-	optKeylog = 0x10000
-	optNoRTP  = 0x10001
+	optKeylog      = 0x10000
+	optNoRTP       = 0x10001
+	optOutputSize  = 0x10002
+	optOutputFiles = 0x10003
+	optTextSort    = 0x10004
 )
 
 const shortOpts = "hVd:I:O:B:pqtW:k:crme:l:ivNqDL:H:ERf:FT:tP"
@@ -150,6 +160,7 @@ func run(args []string) int {
 	rotate := setting.Enabled(setting.CaptureRotate)
 	var (
 		textOutfile                   string
+		textSort                      bool
 		matchInsensitive, matchInvert bool
 		noInterface, quiet, mediaOnly bool
 		infiles, indevices            []string
@@ -242,6 +253,17 @@ func run(args []string) int {
 			keylog = o.Arg
 		case optNoRTP:
 			setting.SetValue(setting.RTPParse, setting.Off)
+		case optOutputSize:
+			setting.SetValue(setting.CaptureOutSize, o.Arg)
+		case optOutputFiles:
+			n, err := strconv.Atoi(o.Arg)
+			if err != nil || n < 0 {
+				fmt.Fprintln(os.Stderr, "Invalid output files count.")
+				return 1
+			}
+			setting.SetValue(setting.CaptureOutFiles, o.Arg)
+		case optTextSort:
+			textSort = true
 		}
 	}
 	if rtpCapture && setting.Disabled(setting.RTPParse) {
@@ -306,6 +328,14 @@ func run(args []string) int {
 		}
 	}
 
+	if v := setting.Value(setting.CaptureOutSize); v != "" {
+		size, err := capture.ParseSize(v)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Invalid output file size %s\n", v)
+			return 1
+		}
+		capture.SetDumpRotation(size, setting.IntValue(setting.CaptureOutFiles))
+	}
 	if outfile != "" {
 		d, err := capture.OpenDumper(outfile, capture.LinkType())
 		if err != nil {
@@ -402,10 +432,18 @@ func run(args []string) int {
 			return 0
 		}
 		packet.Lock()
+		var msgs []*sip.Msg
 		for _, call := range sip.Calls() {
-			for _, msg := range call.Msgs {
-				fmt.Fprint(f, msg.TextDump())
-			}
+			msgs = append(msgs, call.Msgs...)
+		}
+		if textSort {
+			// Messages of all dialogs in capture time order (sngrep #408)
+			sort.SliceStable(msgs, func(i, j int) bool {
+				return msgs[i].Packet.Time().Before(msgs[j].Packet.Time())
+			})
+		}
+		for _, msg := range msgs {
+			fmt.Fprint(f, msg.TextDump())
 		}
 		packet.Unlock()
 		f.Close()

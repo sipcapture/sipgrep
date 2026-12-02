@@ -21,6 +21,8 @@ import (
 	"hash/maphash"
 	"sync"
 	"time"
+
+	"github.com/sipcapture/sipgrep/internal/packet"
 )
 
 // dedupWindow is how close in time two identical packets must be to be
@@ -78,13 +80,37 @@ func (d *dedup) duplicate(ts time.Time, nl []byte) bool {
 	default:
 		h.Write(nl)
 	}
-	key := h.Sum64()
+	return d.seenKey(h.Sum64(), ts, dedupWindow)
+}
 
+// hepDedupWindow is the dedup window of packets received in HEP. The same
+// packet sent by several capture agents (sngrep #428) has the timestamps
+// of hosts whose clocks differ by some milliseconds; SIP retransmissions
+// are still at least 500 ms apart.
+const hepDedupWindow = 200 * time.Millisecond
+
+// duplicateHEP returns true when a packet with the same addresses, ports,
+// protocol and payload was received in HEP within the window of its
+// timestamp, possibly from another capture agent
+func (d *dedup) duplicateHEP(pkt *packet.Packet) bool {
+	var h maphash.Hash
+	h.SetSeed(d.seed)
+	h.WriteString(pkt.Src.String())
+	h.WriteByte(0)
+	h.WriteString(pkt.Dst.String())
+	h.WriteByte(pkt.Proto)
+	h.Write(pkt.Payload)
+	return d.seenKey(h.Sum64(), pkt.Time(), hepDedupWindow)
+}
+
+// seenKey records a packet key and returns true when the same key was seen
+// within window of ts
+func (d *dedup) seenKey(key uint64, ts time.Time, window time.Duration) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	// Forget packets older than the window (packets of several sources may
 	// arrive a bit out of order, so keep some slack)
-	for len(d.recent) > 0 && ts.Sub(d.recent[0].ts) > 4*dedupWindow {
+	for len(d.recent) > 0 && ts.Sub(d.recent[0].ts) > 4*window {
 		e := d.recent[0]
 		if d.seen[e.key].Equal(e.ts) {
 			delete(d.seen, e.key)
@@ -99,7 +125,7 @@ func (d *dedup) duplicate(ts time.Time, nl []byte) bool {
 		if diff < 0 {
 			diff = -diff
 		}
-		if diff <= dedupWindow {
+		if diff <= window {
 			return true
 		}
 	}

@@ -165,6 +165,9 @@ func EEPListenPort() string {
 }
 
 func eepParsePacket(pkt *packet.Packet) {
+	if hepDuplicate(pkt) {
+		return
+	}
 	packet.Lock()
 	if parse(pkt) {
 		dumpPacket(pkt)

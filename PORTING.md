@@ -170,6 +170,28 @@ Features requested in sngrep issues:
 - **T.38 fax** (#320): `m=image udptl t38` media and UDPTL streams are shown
   in the call flow as `T38`.
 - The call flow no longer hangs when two RTP streams start at the same time.
+- **SIP over SCTP** (#510): DATA and I-DATA chunks, several messages bundled
+  in one packet and messages fragmented over several packets. The call
+  list and raw view show the transport as `SCTP`.
+- **GRE and ERSPAN** (#245): SIP and RTP inside GRE (with key, checksum or
+  sequence), gretap (transparent Ethernet bridging) and ERSPAN type I, II
+  and III mirrors are decapsulated. A BPF filter applies to the outer
+  packet, so use `proto gre` (or no filter) for mirrored traffic.
+- **RTP over TCP** (#490): RFC 4571 framed RTP/RTCP on TCP connections of
+  streams announced with `TCP/RTP/AVP` in SDP, also when a frame is split
+  over segments or a segment holds several frames.
+- **HEP from several agents** (#428): with `capture.dedup on` (default) the
+  same packet received in HEP from several capture agents within 200 ms
+  is kept once (same addresses, ports, protocol and payload); SIP
+  retransmissions are 500 ms or more apart and are kept.
+- **`-O` rotation by size** (#465): `--output-size 100M` (`capture.outsize`)
+  renames the file to `out.1.pcap` (older ones shift to `out.2.pcap`...)
+  when it reaches the size and starts a new one; `--output-files N`
+  (`capture.outfiles`) keeps only the newest N rotated files.
+- **Text dump in time order** (#408): `--text-sort` writes the `-T` messages
+  of all dialogs sorted by capture time instead of grouped by dialog.
+- A frame that carries several messages (SCTP bundling, RTP over TCP) is
+  written once to `-O` files.
 
 Known differences and limitations:
 
