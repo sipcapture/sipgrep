@@ -36,32 +36,31 @@ so it was done the same evening.
 Go 1.21 or later is needed.
 
 ```
-# default: live capture with libpcap (needs cgo and libpcap headers)
-sudo apt-get install libpcap-dev        # Debian/Ubuntu
-make                                    # or: go build -o sipgrep ./cmd/sipgrep
+# default: static binary without cgo and libpcap; live capture with
+# AF_PACKET on Linux, /dev/bpf on macOS, FreeBSD, OpenBSD, NetBSD, DragonFly
+make                                    # or: CGO_ENABLED=0 go build -o sipgrep ./cmd/sipgrep
 
-# without libpcap and cgo: live capture with AF_PACKET on Linux (static
-# binary), /dev/bpf on macOS, FreeBSD, OpenBSD, NetBSD and DragonFly
-make nolibpcap                          # or: CGO_ENABLED=0 go build -o sipgrep ./cmd/sipgrep
+# with libpcap, for its full filter syntax (needs cgo and libpcap headers)
+sudo apt-get install libpcap-dev        # Debian/Ubuntu
+make libpcap                            # or: go build -tags libpcap -o sipgrep ./cmd/sipgrep
 ```
 
 `make platforms` lists the cross builds and `make cross` builds them all
 into `dist/` (Linux amd64, arm64, 386, arm, ppc64le, s390x, riscv64,
 mips64le; macOS, Windows, FreeBSD, DragonFly, OpenBSD, NetBSD, Solaris,
 illumos); `make linux`, `make darwin`, `make windows`, `make openbsd` and
-so on build one system. Cross builds don't use cgo:
+so on build one system.
 
-| System | `make` on that system | `make nolibpcap`, or `make cross` from Linux |
+| System | `make` (and `make cross` from Linux) | `make libpcap` on that system |
 |---|---|---|
-| Linux | libpcap | AF_PACKET live capture |
-| macOS, FreeBSD, DragonFly, OpenBSD, NetBSD | libpcap of the system | /dev/bpf live capture |
-| Solaris, illumos | libpcap, if installed | files (`-I`) and HEP (`-L`) only |
-| Windows | Npcap SDK and a C compiler needed, not tested | files and HEP only |
+| Linux | AF_PACKET live capture, static | libpcap |
+| macOS, FreeBSD, DragonFly, OpenBSD, NetBSD | /dev/bpf live capture (static except macOS and OpenBSD, which require libc) | libpcap of the system |
+| Solaris, illumos | `make` uses libpcap there; cross builds read files (`-I`) and HEP (`-L`) only | libpcap, if installed |
+| Windows | `make` uses libpcap (Npcap SDK and a C compiler, not tested); cross builds read files and HEP only | same |
 
-### Without libpcap
+### Capture without libpcap
 
-Building with `CGO_ENABLED=0` (or `-tags nolibpcap` with cgo) captures on
-Linux through an AF_PACKET socket with a TPACKET_V3 ring, and on macOS and
+The default build captures on Linux through an AF_PACKET socket with a TPACKET_V3 ring, and on macOS and
 the BSDs through a `/dev/bpf` device, and compiles capture filters to BPF
 with its own compiler (`internal/pcapfilter`), which the CI checks against
 libpcap on thousands of packets. On Linux `-d any`, `-B` (with the retry on
@@ -90,9 +89,11 @@ Not supported, use the libpcap build for them: `gateway`, `broadcast`,
 `llc`, `netbeui` qualifiers, and filters on link types other than
 Ethernet, Linux cooked and raw IP.
 
-### Fully static binary with live capture
+### Static binary with libpcap
 
-`scripts/build-static.sh` builds libpcap from source without dbus, rdma,
+The default build is already static. For libpcap's filter syntax in a
+static binary, `make static-libpcap` (`scripts/build-static.sh`) builds
+libpcap from source without dbus, rdma,
 libnl, bluetooth, usb and remote capture, and links it and glibc statically.
 The result runs on any Linux of the same architecture, with no libraries
 installed. It needs git, gcc, make, autoconf, flex and bison
@@ -102,10 +103,11 @@ installed. It needs git, gcc, make, autoconf, flex and bison
 scripts/build-static.sh                 # writes ./sipgrep
 ```
 
-Host and protocol names in BPF filters (`host example.com`) go through glibc
-NSS, which may not work in a static binary on other systems, so use IP
-addresses and numbers in filters.
-The CI builds static binaries for linux amd64 and arm64 on every push.
+Host and protocol names in libpcap filters (`host example.com`) go through
+glibc NSS, which may not work in a static binary on other systems, so use IP
+addresses and numbers in filters. The default build resolves names in Go.
+The CI builds the release binaries (the default build) for linux amd64 and
+arm64 on every push, and checks that the static libpcap build still works.
 
 ### deb and rpm packages
 

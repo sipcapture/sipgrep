@@ -412,6 +412,24 @@ func Close() {
 	eepDeinit()
 }
 
+// networkOffset returns the offset of the network header, after VLAN tags
+func networkOffset(raw []byte, link, linkHL int) int {
+	switch link {
+	case dltEN10MB:
+		for linkHL+4 <= len(raw) {
+			if et := be16(raw[linkHL-2:]); et != 0x8100 && et != 0x88a8 && et != 0x9100 {
+				break
+			}
+			linkHL += 4
+		}
+	case dltLinuxSLL:
+		if len(raw) >= 20 && be16(raw[14:]) == 0x8100 {
+			linkHL += 4
+		}
+	}
+	return linkHL
+}
+
 func be16(b []byte) uint16 { return binary.BigEndian.Uint16(b) }
 func be32(b []byte) uint32 { return binary.BigEndian.Uint32(b) }
 
@@ -431,9 +449,13 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 	if len(raw) > MaxCaptureLen {
 		return
 	}
-	// The same packet captured on several interfaces (sngrep #505)
-	if cfg.dedup != nil && linkHL < len(raw) && cfg.dedup.duplicate(hdr.Timestamp, raw[linkHL:]) {
-		return
+	// The same packet captured on several interfaces (sngrep #505), also
+	// with a VLAN tag on the parent interface and without it on the VLAN
+	// one (libpcap puts the tag back in "any" frames)
+	if cfg.dedup != nil {
+		if nl := networkOffset(raw, link, linkHL); nl < len(raw) && cfg.dedup.duplicate(hdr.Timestamp, raw[nl:]) {
+			return
+		}
 	}
 	pkt, l4 := s.reasmIP(hdr, raw, link, linkHL)
 	if pkt == nil {

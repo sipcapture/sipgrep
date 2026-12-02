@@ -18,7 +18,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build !cgo && !linux && !darwin && !freebsd && !openbsd && !netbsd && !dragonfly
+//go:build !cgo && (libpcap || !(linux || darwin || freebsd || openbsd || netbsd || dragonfly))
 
 package capture
 
@@ -29,6 +29,9 @@ import (
 )
 
 var errNoPcap = errors.New("live capture on this system requires libpcap (build with CGO_ENABLED=1)")
+
+// Without cgo on systems that have no capture of our own, or with -tags
+// libpcap and no cgo: files and HEP only.
 
 type pcapHandle struct{}
 

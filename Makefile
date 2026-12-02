@@ -1,20 +1,22 @@
 # sipgrep build targets
 #
-#   make                  build for this system with cgo and libpcap (default)
-#   make nolibpcap        this system without libpcap and cgo: Linux captures
-#                         with AF_PACKET, macOS and the BSDs with /dev/bpf
-#   make afpacket         same as nolibpcap (Linux name)
-#   make static           Linux: static binary with libpcap built from source
-#   make cross            every platform below that builds without cgo, in dist/
+#   make                  build for this system without cgo: a static binary
+#                         that captures with AF_PACKET on Linux and /dev/bpf
+#                         on macOS and the BSDs (libpcap only on Windows and
+#                         Solaris/illumos, where there is no capture of our own)
+#   make libpcap          build with cgo and the system libpcap, for its full
+#                         filter syntax (gateway, broadcast, mpls, vxlan...)
+#   make static-libpcap   Linux: static binary with libpcap built from source
+#   make cross            every platform below, without cgo, in dist/
 #   make linux | darwin | windows | freebsd | openbsd | netbsd | solaris | illumos
 #   make platforms        list the cross build platforms and what they capture
-#   make test             tests of the default build and of the build without libpcap
+#   make test             tests of the default and of the libpcap build
 #
-# Cross builds don't use cgo, so libpcap isn't linked: Linux captures with
-# AF_PACKET, macOS, FreeBSD, OpenBSD, NetBSD and DragonFly with /dev/bpf.
-# Solaris, illumos and Windows builds read capture files (-I) and HEP (-L)
-# but can't open devices: for live capture there run "make" on that system
-# with libpcap installed (Npcap SDK and a C compiler on Windows).
+# Builds without cgo are static on Linux, FreeBSD, NetBSD and DragonFly;
+# on macOS and OpenBSD the system requires linking its libc. Solaris,
+# illumos and Windows builds without cgo read capture files (-I) and HEP
+# (-L) only: for live capture there run "make libpcap" on that system
+# (Npcap SDK and a C compiler on Windows).
 
 GO      ?= go
 BIN     ?= sipgrep
@@ -37,18 +39,32 @@ PLATFORMS := $(LINUX_PLATFORMS) $(DARWIN_PLATFORMS) $(WINDOWS_PLATFORMS) $(FREEB
 # dist/sipgrep-<os>-<arch>[.exe]
 out = $(DIST)/sipgrep-$(subst /,-,$(1))$(if $(filter windows/%,$(1)),.exe)
 
-.PHONY: all build nolibpcap afpacket static cross platforms test test-pcapcompare vet clean FORCE \
+.PHONY: all build nolibpcap afpacket libpcap static static-libpcap cross platforms test test-pcapcompare vet clean FORCE \
 	linux darwin windows freebsd openbsd netbsd solaris illumos
 
 all: build
 
-build:
-	$(GOBUILD) -o $(BIN) ./cmd/sipgrep
+# systems with no capture of our own default to libpcap
+ifeq ($(OS),Windows_NT)
+UNAME := Windows_NT
+else
+UNAME := $(shell uname -s 2>/dev/null)
+endif
+ifneq ($(filter SunOS MINGW% MSYS% CYGWIN% Windows_NT,$(UNAME)),)
+DEFAULT := libpcap
+else
+DEFAULT := nolibpcap
+endif
+
+build: $(DEFAULT)
 
 nolibpcap afpacket:
 	CGO_ENABLED=0 $(GOBUILD) -tags netgo,osusergo -o $(BIN) ./cmd/sipgrep
 
-static:
+libpcap:
+	CGO_ENABLED=1 $(GOBUILD) -tags libpcap -o $(BIN) ./cmd/sipgrep
+
+static static-libpcap:
 	scripts/build-static.sh $(BIN)
 
 define cross_rule
@@ -72,12 +88,12 @@ illumos: $(foreach p,$(ILLUMOS_PLATFORMS),$(call out,$(p)))
 platforms:
 	@for p in $(LINUX_PLATFORMS); do echo "$$p	live capture with AF_PACKET (no libpcap)"; done
 	@for p in $(DARWIN_PLATFORMS) $(FREEBSD_PLATFORMS) $(OPENBSD_PLATFORMS) $(NETBSD_PLATFORMS); do echo "$$p	live capture with /dev/bpf (no libpcap)"; done
-	@for p in $(SOLARIS_PLATFORMS) $(ILLUMOS_PLATFORMS) $(WINDOWS_PLATFORMS); do echo "$$p	files and HEP only; build natively with 'make' for live capture"; done
+	@for p in $(SOLARIS_PLATFORMS) $(ILLUMOS_PLATFORMS) $(WINDOWS_PLATFORMS); do echo "$$p	files and HEP only; build natively with 'make libpcap' for live capture"; done
 
 test:
 	$(GO) test ./...
 	CGO_ENABLED=0 $(GO) test ./...
-	$(GO) test -tags nolibpcap ./internal/capture/ ./internal/pcapfilter/
+	$(GO) test -tags libpcap ./...
 
 # compares the pure Go filter compiler with libpcap (needs libpcap-dev)
 test-pcapcompare:
@@ -85,7 +101,7 @@ test-pcapcompare:
 
 vet:
 	$(GO) vet -composites=false ./...
-	CGO_ENABLED=0 $(GO) vet -composites=false ./...
+	$(GO) vet -composites=false -tags libpcap ./...
 
 clean:
 	rm -rf $(BIN) $(DIST)
