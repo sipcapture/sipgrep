@@ -41,9 +41,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # Go before 1.22.9/1.23.3 writes no LC_UUID, and current macOS
+      # refuses to run such binaries
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.22"
+          go-version: "1.24"
       - run: go test -tags nolibpcap ./internal/capture/ ./internal/pcapfilter/
       - run: go test ./internal/capture/ ./internal/pcapfilter/
       - run: |
