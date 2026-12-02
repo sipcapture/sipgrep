@@ -1,7 +1,3 @@
-// Package ui implements the sipgrep terminal user interface
+// Package ui implements the sipgrep terminal user interface (a port of the
+// sngrep ncurses interface on top of tcell).
 package ui
-
-import "errors"
-
-// Run starts the interface (blocks until the user exits)
-func Run(mediaOnly bool) error { return errors.New("interface not implemented yet") }

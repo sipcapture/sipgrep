@@ -295,6 +295,12 @@ func run(args []string) int {
 	}
 
 	if !noInterface {
+		// Leave the interface cleanly on termination signals
+		signal.Notify(sigterm, syscall.SIGHUP)
+		go func() {
+			<-sigterm
+			ui.Terminate()
+		}()
 		if err := ui.Run(mediaOnly); err != nil {
 			capture.Deinit()
 			fmt.Fprintln(os.Stderr, err)
