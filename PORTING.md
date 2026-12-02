@@ -115,5 +115,7 @@ Known differences and limitations:
 
 - Live capture needs cgo and libpcap. A binary built with `CGO_ENABLED=0`
   reads capture files and HEP, but can't open devices.
+  `scripts/build-static.sh` builds a minimal libpcap from source and links a
+  fully static binary with live capture.
 - Box drawing uses Unicode characters, so it looks the same on every
   terminal.

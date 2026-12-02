@@ -6,7 +6,7 @@ over IP networks.
 Version 3.0 is a rewrite in Go of [sngrep](https://github.com/irontec/sngrep)
 by Ivan Alonso (Kaian) and Irontec S.L., with all its features: call list,
 call flow diagrams, raw messages, message diff, filters, RTP stream analysis,
-HEP/EEP, TLS decryption and pcap export. It is a single static-friendly
+HEP/EEP, TLS decryption and pcap export. It builds to a single static
 binary with no ncurses or OpenSSL dependency. See [PORTING.md](PORTING.md) for
 the status of the port, how it was tested and the differences from sngrep.
 
@@ -24,6 +24,24 @@ go build -o sipgrep ./cmd/sipgrep
 # without libpcap: reads capture files and HEP, no live devices
 CGO_ENABLED=0 go build -o sipgrep ./cmd/sipgrep
 ```
+
+### Fully static binary with live capture
+
+`scripts/build-static.sh` builds libpcap from source without dbus, rdma,
+libnl, bluetooth, usb and remote capture, and links it and glibc statically.
+The result runs on any Linux of the same architecture, with no libraries
+installed. It needs git, gcc, make, autoconf, flex and bison
+(`sudo apt-get install flex bison autoconf` on Ubuntu).
+
+```
+scripts/build-static.sh                 # writes ./sipgrep
+```
+
+Host and protocol names in BPF filters (`host example.com`) go through glibc
+NSS, which may not work in a static binary on other systems, so use IP
+addresses and numbers in filters.
+The CI builds static binaries for linux amd64 and arm64 on every push and
+attaches them to releases for `v3.*` tags.
 
 Run the tests with `go test ./...`.
 
