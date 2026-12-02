@@ -35,6 +35,21 @@ jobs:
           go test -c -tags afpacket -o capture.test ./internal/capture/
           sudo ./capture.test -test.run 'AFPacket|RingLayout' -test.v
 
+  # capture with /dev/bpf on macOS without libpcap (the loopback test
+  # needs root)
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: go test -tags nolibpcap ./internal/capture/ ./internal/pcapfilter/
+      - run: go test ./internal/capture/ ./internal/pcapfilter/
+      - run: |
+          go test -c -tags nolibpcap -o capture.test ./internal/capture/
+          sudo ./capture.test -test.run 'BPF' -test.v
+
   # every platform of "make cross" must build (without cgo)
   cross:
     runs-on: ubuntu-latest

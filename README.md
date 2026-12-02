@@ -40,31 +40,36 @@ Go 1.21 or later is needed.
 sudo apt-get install libpcap-dev        # Debian/Ubuntu
 make                                    # or: go build -o sipgrep ./cmd/sipgrep
 
-# Linux without libpcap and cgo: live capture with AF_PACKET, static binary
-make afpacket                           # or: CGO_ENABLED=0 go build -o sipgrep ./cmd/sipgrep
+# without libpcap and cgo: live capture with AF_PACKET on Linux (static
+# binary), /dev/bpf on macOS, FreeBSD, OpenBSD, NetBSD and DragonFly
+make nolibpcap                          # or: CGO_ENABLED=0 go build -o sipgrep ./cmd/sipgrep
 ```
 
 `make platforms` lists the cross builds and `make cross` builds them all
 into `dist/` (Linux amd64, arm64, 386, arm, ppc64le, s390x, riscv64,
-mips64le; macOS, Windows, FreeBSD, OpenBSD, NetBSD, Solaris, illumos);
-`make linux`, `make darwin`, `make windows`, `make openbsd` and so on build
-one system. Cross builds don't use cgo:
+mips64le; macOS, Windows, FreeBSD, DragonFly, OpenBSD, NetBSD, Solaris,
+illumos); `make linux`, `make darwin`, `make windows`, `make openbsd` and
+so on build one system. Cross builds don't use cgo:
 
-| System | `make` on that system | `make cross` from Linux |
+| System | `make` on that system | `make nolibpcap`, or `make cross` from Linux |
 |---|---|---|
-| Linux | libpcap | AF_PACKET live capture, no libpcap |
-| macOS, FreeBSD, OpenBSD, NetBSD | libpcap of the system | files (`-I`) and HEP (`-L`) only |
-| Solaris, illumos | libpcap, if installed | files and HEP only |
+| Linux | libpcap | AF_PACKET live capture |
+| macOS, FreeBSD, DragonFly, OpenBSD, NetBSD | libpcap of the system | /dev/bpf live capture (no `-d any`) |
+| Solaris, illumos | libpcap, if installed | files (`-I`) and HEP (`-L`) only |
 | Windows | Npcap SDK and a C compiler needed, not tested | files and HEP only |
 
-### Linux without libpcap
+### Without libpcap
 
-Building with `CGO_ENABLED=0` (or `-tags afpacket` with cgo) on Linux
-captures through an AF_PACKET socket with a TPACKET_V3 ring, and compiles
-capture filters to BPF with its own compiler (`internal/pcapfilter`), which
-the CI checks against libpcap on thousands of packets. `-d any`, `-B` (with
-the retry on a smaller buffer when memory is short), promiscuous mode, VLAN
-tags and the user space filter on capture files work as with libpcap.
+Building with `CGO_ENABLED=0` (or `-tags nolibpcap` with cgo) captures on
+Linux through an AF_PACKET socket with a TPACKET_V3 ring, and on macOS and
+the BSDs through a `/dev/bpf` device, and compiles capture filters to BPF
+with its own compiler (`internal/pcapfilter`), which the CI checks against
+libpcap on thousands of packets. On Linux `-d any`, `-B` (with the retry on
+a smaller buffer when memory is short), promiscuous mode and VLAN tags work
+as with libpcap. On macOS and the BSDs there is no `any` device (libpcap
+has none there either, except macOS's pktap), `-B` is capped by the kernel
+(`debug.bpf_maxbufsize` on macOS, `net.bpf.maxbufsize` on FreeBSD), and
+capture needs root or read access to `/dev/bpf*`.
 
 The filter compiler understands what is used for SIP: `host`, `net`
 (`/len`, `mask`, `net 10.1`), `port`, `portrange`, with `src`, `dst`,

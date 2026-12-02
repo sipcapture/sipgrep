@@ -18,11 +18,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build cgo && !(linux && afpacket)
+//go:build cgo && !nolibpcap && !(linux && afpacket)
 
-// Live capture with libpcap, the default wherever cgo is enabled. On Linux,
-// building with CGO_ENABLED=0 or -tags afpacket uses AF_PACKET instead
-// (live_afpacket_linux.go).
+// Live capture with libpcap, the default wherever cgo is enabled. Building
+// with CGO_ENABLED=0 or -tags nolibpcap uses AF_PACKET on Linux
+// (live_afpacket_linux.go) and /dev/bpf on macOS and the BSDs
+// (live_bpf_bsd.go) instead.
 
 package capture
 
