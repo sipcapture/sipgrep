@@ -78,6 +78,11 @@ func tcpBytes(sport, dport uint16, seq uint32, payload []byte) []byte {
 
 func writePcap(t *testing.T, frames []testFrame) string {
 	t.Helper()
+	return writePcapLink(t, layers.LinkTypeEthernet, frames)
+}
+
+func writePcapLink(t *testing.T, link layers.LinkType, frames []testFrame) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), fmt.Sprintf("f%d.pcap", time.Now().UnixNano()))
 	f, err := os.Create(path)
 	if err != nil {
@@ -85,7 +90,7 @@ func writePcap(t *testing.T, frames []testFrame) string {
 	}
 	defer f.Close()
 	w := pcapgo.NewWriter(f)
-	if err := w.WriteFileHeader(65535, layers.LinkTypeEthernet); err != nil {
+	if err := w.WriteFileHeader(65535, link); err != nil {
 		t.Fatal(err)
 	}
 	for _, fr := range frames {
@@ -300,5 +305,85 @@ func TestSaveDecryptedTLS(t *testing.T) {
 	}
 	if again[0].Msgs[0].Payload() != calls[0].Msgs[0].Payload() {
 		t.Error("saved message differs")
+	}
+}
+
+// sll replaces the Ethernet header of a frame with a Linux cooked header
+// (what the "any" device captures) of the given packet type
+func sll(eth []byte, pktType byte) []byte {
+	h := make([]byte, 16)
+	h[1] = pktType
+	h[3] = 1
+	copy(h[14:], eth[12:14])
+	return append(h, eth[14:]...)
+}
+
+// On the "any" device a packet crossing a bond and its slave, or both
+// ends of a veth pair, is captured twice. The copies are dropped, which
+// also lets duplicated fragments be reassembled (sngrep #505).
+func TestDuplicatesOnAnyDevice(t *testing.T) {
+	m := []byte(sipMsg("INVITE sip:b@10.0.0.2 SIP/2.0", "dup@x", "1 INVITE", "X-Pad: "+strings.Repeat("a", 3000)+"\r\n", ""))
+	u := udpBytes(5060, 5060, m)
+	var frames []testFrame
+	ts := t0
+	for off := 0; off < len(u); off += 1400 {
+		end, flags := off+1400, layers.IPv4MoreFragments
+		if end >= len(u) {
+			end, flags = len(u), 0
+		}
+		f := ethIPv4(t, "10.0.0.1", "10.0.0.2", 99, flags, uint16(off/8), layers.IPProtocolUDP, u[off:end])
+		frames = append(frames, testFrame{ts, sll(f, 4)}, testFrame{ts.Add(20 * time.Microsecond), sll(f, 0)})
+		ts = ts.Add(100 * time.Microsecond)
+	}
+	ok := sipMsg("SIP/2.0 200 OK", "dup@x", "1 INVITE", "", "")
+	f := ethIPv4(t, "10.0.0.2", "10.0.0.1", 5, 0, 0, layers.IPProtocolUDP, udpBytes(5060, 5060, []byte(ok)))
+	frames = append(frames, testFrame{t0.Add(time.Second), sll(f, 4)}, testFrame{t0.Add(time.Second + 10*time.Microsecond), sll(f, 0)})
+	// A retransmission 500 ms later is a different packet
+	frames = append(frames, testFrame{t0.Add(1500 * time.Millisecond), sll(f, 4)})
+	file := writePcapLink(t, layers.LinkTypeLinuxSLL, frames)
+
+	calls := runFiles(t, "", file)
+	if len(calls) != 1 || calls[0].MsgCount() != 3 {
+		n := 0
+		if len(calls) > 0 {
+			n = calls[0].MsgCount()
+		}
+		t.Fatalf("calls=%d msgs=%d, want 1 call with INVITE, 200 OK and its retransmission", len(calls), n)
+	}
+	if calls[0].Msgs[2].Retrans == nil {
+		t.Error("retransmission not marked")
+	}
+	Close()
+
+	// With capture.dedup off every copy is kept
+	setting.Init(true)
+	setting.SetValue(setting.CaptureDedup, setting.Off)
+	sip.Init(0, false, false)
+	Init(0, false, false, 0)
+	if err := Offline(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := LaunchThreads(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); IsRunning() && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	packet.Lock()
+	var first []string
+	for _, c := range sip.Calls() {
+		for _, m := range c.Msgs {
+			first = append(first, strings.SplitN(m.Payload(), "\r\n", 2)[0])
+		}
+	}
+	packet.Unlock()
+	oks := 0
+	for _, f := range first {
+		if strings.HasPrefix(f, "SIP/2.0 200") {
+			oks++
+		}
+	}
+	if oks != 3 {
+		t.Errorf("dedup off: want the 200 OK, its copy and its retransmission, got %q", first)
 	}
 }

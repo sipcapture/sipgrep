@@ -56,6 +56,7 @@ sipgrep -c -I capture.pcap               # only dialogs starting with INVITE
 sipgrep -i 'from:.*alice' port 5060      # match expression, case insensitive
 sipgrep -r -O out.pcap                   # capture RTP too and save to a file
 sipgrep -k server.key -I tls.pcap        # decrypt SIP over TLS (RSA key exchange)
+sipgrep --keylog keys.log -d eth0        # decrypt TLS 1.0-1.3 with an SSLKEYLOGFILE
 sipgrep -L udp:0.0.0.0:9060              # receive HEP/EEP packets
 sipgrep -d eth0 -H udp:10.0.0.1:9060     # send captured packets as HEP
 sipgrep -N -q -I in.pcap -T out.txt      # no interface, text dump
