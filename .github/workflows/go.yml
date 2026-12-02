@@ -6,6 +6,7 @@ on:
     tags: ["v3.*"]
   pull_request:
     branches: ["3.0"]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -34,7 +35,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-      - run: sudo apt-get update && sudo apt-get install -y flex bison autoconf
+      - run: sudo apt-get update && sudo apt-get install -y flex bison autoconf rpm
       - run: scripts/build-static.sh dist/sipgrep-linux-${{ matrix.arch }}
       - name: check the binary is static and works
         run: |
@@ -46,6 +47,29 @@ jobs:
         with:
           name: sipgrep-linux-${{ matrix.arch }}
           path: dist/sipgrep-linux-${{ matrix.arch }}
+      # deb/rpm from the same static binary. Tag v3.1.2 gives 3.1.2-1; any
+      # other build is a snapshot <Version in internal/version>-0.git<UTC
+      # commit time>.<commit>, which sorts below the tagged release.
+      - name: build deb and rpm
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            export VERSION="${GITHUB_REF_NAME#v}" RELEASE=1
+          else
+            export RELEASE="0.git$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S).$(git rev-parse --short=7 HEAD)"
+          fi
+          scripts/build-packages.sh dist/sipgrep-linux-${{ matrix.arch }} ${{ matrix.arch }} packages
+      - name: check the packages install and work
+        run: |
+          sudo dpkg -i packages/*.deb
+          sipgrep -V
+          dpkg -L sipgrep | grep -qx /usr/bin/sipgrep
+          sudo dpkg -r sipgrep
+          rpm -qip packages/*.rpm
+          rpm -qlp packages/*.rpm | grep -qx /usr/bin/sipgrep
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sipgrep-packages-${{ matrix.arch }}
+          path: packages/*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v3.')
