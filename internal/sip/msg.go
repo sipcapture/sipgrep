@@ -144,3 +144,9 @@ func (m *Msg) Header() string {
 	}
 	return m.Attribute(AttrDate) + " " + m.Attribute(AttrTime) + " " + from + " -> " + to
 }
+
+// TextDump returns the message in sngrep text export format
+func (m *Msg) TextDump() string {
+	return m.Attribute(AttrDate) + " " + m.Attribute(AttrTime) + " " +
+		m.Attribute(AttrSrc) + " -> " + m.Attribute(AttrDst) + "\n" + cstr(m.Packet.Payload) + "\n\n"
+}

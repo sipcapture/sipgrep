@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -172,3 +173,13 @@ func TransportString(t Type) string {
 	}
 	return ""
 }
+
+// captureLock is the global lock protecting the call storage and capture
+// state shared between capture goroutines and the user interface.
+var captureLock sync.Mutex
+
+// Lock acquires the global capture lock
+func Lock() { captureLock.Lock() }
+
+// Unlock releases the global capture lock
+func Unlock() { captureLock.Unlock() }
