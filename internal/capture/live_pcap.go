@@ -18,16 +18,19 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build cgo
+//go:build cgo && !nolibpcap && !(linux && afpacket)
+
+// Live capture with libpcap, the default wherever cgo is enabled. Building
+// with CGO_ENABLED=0 or -tags nolibpcap uses AF_PACKET on Linux
+// (live_afpacket_linux.go) and /dev/bpf on macOS and the BSDs
+// (live_bpf_bsd.go) instead.
 
 package capture
 
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/google/gopacket"
@@ -71,35 +74,6 @@ func openLive(dev string, bufferMB int) (*pcapHandle, int, error) {
 		return nil, 0, err
 	}
 	return &pcapHandle{h}, int(h.LinkType()), nil
-}
-
-const (
-	// defaultBufferBytes is the libpcap default buffer size on Linux
-	defaultBufferBytes = 2 * 1024 * 1024
-	// minBufferBytes is the smallest buffer tried when memory is short
-	minBufferBytes = 128 * 1024
-)
-
-// isNoMemory tells if a capture can't be activated for lack of memory
-// for its buffer
-func isNoMemory(err error) bool {
-	if err == nil {
-		return false
-	}
-	e := strings.ToLower(err.Error())
-	return strings.Contains(e, "cannot allocate memory") || strings.Contains(e, "out of memory") ||
-		strings.Contains(e, "rx ring") || strings.Contains(e, "enomem")
-}
-
-// bufferBytes converts a buffer size in MB to the byte count passed to
-// libpcap, which takes a C int: bigger values are capped instead of
-// overflowing into a negative size that libpcap silently ignores.
-func bufferBytes(bufferMB int) int {
-	b := int64(bufferMB) * 1024 * 1024
-	if b > math.MaxInt32 {
-		b = math.MaxInt32
-	}
-	return int(b)
 }
 
 // activateLive opens dev with a buffer of the given bytes (0 = libpcap

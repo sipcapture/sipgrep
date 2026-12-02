@@ -18,7 +18,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build !cgo
+//go:build !cgo && !linux && !darwin && !freebsd && !openbsd && !netbsd && !dragonfly
 
 package capture
 
@@ -28,7 +28,7 @@ import (
 	"github.com/google/gopacket"
 )
 
-var errNoPcap = errors.New("live capture and BPF filters require libpcap (build with CGO_ENABLED=1)")
+var errNoPcap = errors.New("live capture on this system requires libpcap (build with CGO_ENABLED=1)")
 
 type pcapHandle struct{}
 
@@ -42,7 +42,7 @@ func openLive(dev string, bufferMB int) (*pcapHandle, int, error) { return nil, 
 
 func isTimeout(err error) bool { return false }
 
-func compileBPF(link int, expr string) (bpfMatcher, error) { return nil, errNoPcap }
+func compileBPF(link int, expr string) (bpfMatcher, error) { return compileGoBPF(link, expr) }
 
 // Devices returns the list of capture devices
 func Devices() ([]string, error) { return nil, errNoPcap }
