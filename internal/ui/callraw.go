@@ -63,6 +63,10 @@ func (u *callRawUI) resize() {
 func (u *callRawUI) draw() error {
 	if u.group != nil {
 		for msg := u.group.NextMsg(u.last); msg != nil; msg = u.group.NextMsg(u.last) {
+			if hiddenRetrans(msg) {
+				u.last = msg
+				continue
+			}
 			u.printMsg(msg)
 		}
 	} else if u.msg != nil {

@@ -87,6 +87,10 @@ func settingsEntries() []*settingsEntry {
 		e(3, setting.EEPListenPort, "Listen EEP packet port ...................."),
 		e(3, setting.EEPListenPass, "EEP server password ......................."),
 		e(3, setting.EEPListenUUID, "EEP server expects UUID (Asterisk) ........"),
+		e(2, setting.CFReinvite, "Show in-dialog INVITE as RE-INVITE ........"),
+		e(2, setting.CFHideTCPRetrans, "Hide TCP retransmissions .................."),
+		e(2, setting.CFMergeAlias, "Merge addresses with same alias ..........."),
+		e(0, setting.CRUTF8, "Show UTF-8 characters in messages ........."),
 	}
 }
 

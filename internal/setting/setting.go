@@ -139,6 +139,10 @@ const (
 	EEPListenPort
 	EEPListenPass
 	EEPListenUUID
+	CFReinvite
+	CFHideTCPRetrans
+	CFMergeAlias
+	CRUTF8
 	Count
 )
 
@@ -217,6 +221,10 @@ var settings = []Setting{
 	{EEPListenPort, "eep.listen.port", FmtNumber, "9060", nil},
 	{EEPListenPass, "eep.listen.pass", FmtString, "", nil},
 	{EEPListenUUID, "eep.listen.uuid", FmtEnum, Off, enumOnOff},
+	{CFReinvite, "cf.reinvite", FmtEnum, On, enumOnOff},
+	{CFHideTCPRetrans, "cf.hidetcpretrans", FmtEnum, On, enumOnOff},
+	{CFMergeAlias, "cf.mergealias", FmtEnum, Off, enumOnOff},
+	{CRUTF8, "cr.utf8", FmtEnum, On, enumOnOff},
 }
 
 // ByID returns the setting with the given id (nil if not found)

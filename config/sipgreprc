@@ -111,6 +111,21 @@
 ## Set selected highlight mode in call flow (bold, reverse or reversebold)
 # set cf.highlight reverse
 
+## Show INVITEs sent inside a dialog (To header with tag) as RE-INVITE
+# set cf.reinvite on
+
+## Hide SIP over TCP/TLS/WS retransmissions (TCP level retransmissions)
+# set cf.hidetcpretrans on
+
+## Put all the addresses that share an alias in one column (ports are kept
+## apart). Example: two addresses of the same server
+# alias 10.0.0.10 pbx
+# alias 10.0.0.11 pbx
+# set cf.mergealias on
+
+## Show UTF-8 characters in messages (off: show cr.nonascii instead)
+# set cr.utf8 on
+
 ##-----------------------------------------------------------------------------
 ## Uncomment to display dialogs that does not start with a request method
 # set sip.noincomplete off

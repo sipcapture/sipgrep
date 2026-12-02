@@ -26,6 +26,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sipcapture/sipgrep/internal/capture"
 	"github.com/sipcapture/sipgrep/internal/keys"
@@ -462,6 +464,23 @@ func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
+// printableRune decodes the UTF-8 sequence at the start of s. It returns the
+// rune, its length in bytes and its width in columns, or size 1 if s does not
+// start with a printable multibyte character (or UTF-8 display is disabled).
+func printableRune(s string, enabled bool) (rune, int, int) {
+	if !enabled {
+		return utf8.RuneError, 1, 1
+	}
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError || size < 2 {
+		return utf8.RuneError, 1, 1
+	}
+	if !unicode.IsPrint(r) && !unicode.Is(unicode.Mn, r) {
+		return utf8.RuneError, 1, 1
+	}
+	return r, size, runeWidth(r)
+}
+
 // drawMessage draws a SIP message payload with syntax highlighting
 func drawMessage(win *Window, msg *sip.Msg) int { return drawMessagePos(win, msg, 0) }
 
@@ -473,6 +492,7 @@ func drawMessagePos(win *Window, msg *sip.Msg, starting int) int {
 	if nonascii != "" {
 		nonasciiCh = rune(nonascii[0])
 	}
+	utf8ok := setting.Enabled(setting.CRUTF8)
 	attrs := ANormal | ColorPair(theme.Default)
 	if syntax {
 		win.AttrSet(attrs)
@@ -550,6 +570,21 @@ func drawMessagePos(win *Window, msg *sip.Msg, starting int) int {
 				c = ' '
 			}
 			win.MvAddCh(line, column, rune(c))
+		} else if r, size, w := printableRune(payload[i:], utf8ok); size > 1 {
+			// valid UTF-8 sequence: draw the character instead of dots
+			i += size - 1
+			if w == 0 {
+				continue
+			}
+			if column+w > width {
+				line++
+				column = 0
+				if line == height {
+					break
+				}
+			}
+			win.MvAddCh(line, column, r)
+			column += w - 1
 		} else {
 			win.MvAddCh(line, column, nonasciiCh)
 		}

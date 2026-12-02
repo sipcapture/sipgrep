@@ -22,6 +22,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/sipcapture/sipgrep/internal/capture"
@@ -115,6 +116,7 @@ type flowColumn struct {
 	callids []string
 	addr    packet.Address
 	alias   string
+	ipalias string // alias of the IP address (without port)
 	colpos  int
 }
 
@@ -141,6 +143,16 @@ type callFlowUI struct {
 	selected   int
 	maxcallids int
 	arrowtime  bool
+	// horizontal scroll: index of the first displayed column
+	hoffset int
+	// visible columns in the last drawn frame
+	visCols int
+	// keep current arrow columns visible on next draw
+	follow bool
+	// canvas and head are offscreen windows wide enough for all the
+	// columns; the visible part is copied to flowWin and the header
+	canvas, head *Window
+	reinvite     map[*sip.Msg]bool
 }
 
 func (u *callFlowUI) create() {
@@ -196,9 +208,23 @@ func (u *callFlowUI) draw() error {
 	}
 	u.setTitle(title)
 	u.drawFooter()
+	u.buildColumns()
+	cw := 30*len(u.columns) + 60
+	if cw < u.flowWin.Width() {
+		cw = u.flowWin.Width()
+	}
+	u.canvas = NewWin(u.flowWin.Height(), cw, 0, 0)
+	u.canvas.bkgd = u.flowWin.bkgd
+	u.canvas.Erase()
+	u.head = NewWin(2, cw, 0, 0)
+	u.head.bkgd = u.win.bkgd
+	u.head.Erase()
 	u.drawColumns()
 	u.drawArrows()
+	u.updateHScroll()
+	u.blitFlow()
 	u.drawPreview()
+	u.drawHScrollHints()
 
 	u.scroll.max, u.scroll.pos = 0, 0
 	for i, a := range u.arrows {
@@ -227,7 +253,8 @@ func (u *callFlowUI) drawFooter() {
 	})
 }
 
-func (u *callFlowUI) drawColumns() {
+// buildColumns adds the columns of all the messages and streams of the group
+func (u *callFlowUI) buildColumns() {
 	if u.group.CallID != "" {
 		u.maxcallids = u.group.Count()
 	} else {
@@ -247,18 +274,23 @@ func (u *callFlowUI) drawColumns() {
 			}
 		}
 	}
-	win := u.win
+}
+
+// drawColumns draws the column lines and headers into the offscreen canvas
+func (u *callFlowUI) drawColumns() {
+	win := u.head
 	for _, col := range u.columns {
-		u.flowWin.VLine(0, 20+30*col.colpos, ACSVLine, u.height-6)
-		win.HLine(3, 10+30*col.colpos, ACSHLine, 20)
-		win.MvAddCh(3, 20+30*col.colpos, ACSTTee)
+		u.canvas.VLine(0, 20+30*col.colpos, ACSVLine, u.height-6)
+		win.HLine(1, 10+30*col.colpos, ACSHLine, 20)
+		win.MvAddCh(1, 20+30*col.colpos, ACSTTee)
 		if setting.Enabled(setting.CFLocalHighlight) && isLocalAddress(col.addr) {
 			win.AttrOn(ABold)
 		}
 		var coltext string
 		if setting.Enabled(setting.CFSplitCallID) || col.addr.Port == 0 {
 			coltext = col.alias
-		} else if setting.Enabled(setting.DisplayAlias) {
+		} else if setting.Enabled(setting.DisplayAlias) ||
+			(setting.Enabled(setting.CFMergeAlias) && col.ipalias != col.addr.IP) {
 			if len(col.alias) > 15 {
 				coltext = fmt.Sprintf("..%s:%d", col.alias[len(col.alias)-13:], col.addr.Port)
 			} else {
@@ -275,9 +307,82 @@ func (u *callFlowUI) drawColumns() {
 		if len(coltext) <= 22 {
 			x += (22 - len(coltext)) / 2
 		}
-		win.MvPrint(2, x, coltext)
+		win.MvPrint(0, x, coltext)
 		win.AttrOff(ABold)
 	}
+}
+
+// flowVisibleWidth returns the width of the flow not covered by the preview
+func (u *callFlowUI) flowVisibleWidth() int {
+	if !setting.Disabled(setting.CFForceRaw) && u.rawWin != nil && u.arrowAt(u.curArrow) != nil {
+		return u.width - u.rawWin.Width() - 2
+	}
+	return u.flowWin.Width()
+}
+
+// updateHScroll clamps the horizontal scroll and, after the current arrow
+// changed, scrolls so that both of its columns are visible
+func (u *callFlowUI) updateHScroll() {
+	u.visCols = (u.flowVisibleWidth()-21)/30 + 1
+	if u.visCols < 1 {
+		u.visCols = 1
+	}
+	if u.follow {
+		u.follow = false
+		if a := u.arrowAt(u.curArrow); a != nil && a.scolumn != nil && a.dcolumn != nil {
+			lo, hi := a.scolumn.colpos, a.dcolumn.colpos
+			if lo > hi {
+				lo, hi = hi, lo
+			}
+			if lo < u.hoffset || hi-lo+1 > u.visCols {
+				u.hoffset = lo
+			} else if hi >= u.hoffset+u.visCols {
+				u.hoffset = hi - u.visCols + 1
+			}
+		}
+	}
+	if u.hoffset > len(u.columns)-1 {
+		u.hoffset = len(u.columns) - 1
+	}
+	if u.hoffset < 0 {
+		u.hoffset = 0
+	}
+}
+
+// blitFlow copies the visible part of the canvas to the flow window. The
+// left gutter (arrow times) is never scrolled.
+func (u *callFlowUI) blitFlow() {
+	off := 30 * u.hoffset
+	fw := u.flowWin
+	for y := 0; y < fw.Height(); y++ {
+		for x := 0; x < fw.Width(); x++ {
+			sx := x
+			if off > 0 && x >= 18 {
+				sx += off
+			}
+			c := u.canvas.get(y, sx)
+			fw.set(y, x, c.r, c.a)
+		}
+	}
+	for y := 0; y < 2; y++ {
+		for x := 0; x < u.width; x++ {
+			c := u.head.get(y, x+off)
+			u.win.set(2+y, x, c.r, c.a)
+		}
+	}
+}
+
+// drawHScrollHints shows markers when there are hidden columns
+func (u *callFlowUI) drawHScrollHints() {
+	visW := u.flowVisibleWidth()
+	u.win.AttrOn(ColorPair(theme.CyanOnDef) | ABold)
+	if u.hoffset > 0 {
+		u.win.MvPrint(3, 1, "<<")
+	}
+	if n := len(u.columns); n > 0 && 20+30*(n-1-u.hoffset) >= visW-1 {
+		u.win.MvPrint(3, visW-3, ">>")
+	}
+	u.win.AttrOff(ColorPair(theme.CyanOnDef) | ABold)
 }
 
 // arrowFind returns the arrow of a given item (message, stream, event)
@@ -357,7 +462,25 @@ func (u *callFlowUI) prevArrow(i int) int {
 	return -1
 }
 
+// hiddenRetrans reports if msg is a retransmission over a reliable
+// transport that should not be displayed. SIP over TCP is never
+// retransmitted by the endpoints, so these are TCP level retransmissions
+// or duplicated captures (sngrep #102).
+func hiddenRetrans(msg *sip.Msg) bool {
+	if msg == nil || msg.Retrans == nil || !setting.Enabled(setting.CFHideTCPRetrans) {
+		return false
+	}
+	switch msg.Packet.Type {
+	case packet.SIPTCP, packet.SIPTLS, packet.SIPWS, packet.SIPWSS:
+		return true
+	}
+	return false
+}
+
 func (u *callFlowUI) arrowFilter(a *flowArrow) bool {
+	if a.typ == arrowSIP && hiddenRetrans(a.msg) {
+		return false
+	}
 	if a.typ == arrowSIP && setting.Disabled(setting.CFOnlyMedia) {
 		return true
 	}
@@ -376,7 +499,7 @@ func (u *callFlowUI) arrowHeight(a *flowArrow) int {
 	compressed := setting.HasValue(setting.CFSDPInfo, "compressed")
 	switch a.typ {
 	case arrowSIP:
-		if setting.Enabled(setting.CFOnlyMedia) {
+		if setting.Enabled(setting.CFOnlyMedia) || hiddenRetrans(a.msg) {
 			return 0
 		}
 		if compressed {
@@ -434,8 +557,54 @@ func (u *callFlowUI) highlightOn(win *Window) {
 	}
 }
 
+// isReinvite reports if msg is an INVITE sent inside a dialog (the To
+// header has a tag), cached by message
+func (u *callFlowUI) isReinvite(msg *sip.Msg) bool {
+	if msg.ReqResp != sip.MethodInvite {
+		return false
+	}
+	if v, ok := u.reinvite[msg]; ok {
+		return v
+	}
+	v := toHasTag(msg.Payload())
+	if u.reinvite == nil {
+		u.reinvite = map[*sip.Msg]bool{}
+	}
+	u.reinvite[msg] = v
+	return v
+}
+
+// toHasTag reports if the To header of a SIP payload has a tag parameter
+func toHasTag(payload string) bool {
+	for _, line := range strings.Split(payload, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" {
+			break
+		}
+		colon := strings.IndexByte(line, ':')
+		if colon < 0 {
+			continue
+		}
+		name := strings.TrimSpace(line[:colon])
+		if !strings.EqualFold(name, "To") && !strings.EqualFold(name, "t") {
+			continue
+		}
+		value := strings.ToLower(line[colon+1:])
+		if gt := strings.LastIndexByte(value, '>'); gt >= 0 {
+			value = value[gt:]
+		}
+		for _, param := range strings.Split(value, ";")[1:] {
+			if name, _, _ := strings.Cut(param, "="); strings.TrimSpace(name) == "tag" {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
 func (u *callFlowUI) drawMessage(a *flowArrow, cline int) int {
-	win := u.flowWin
+	win := u.canvas
 	msg := a.msg
 	a.line = cline
 	a.height = u.arrowHeight(a)
@@ -446,6 +615,10 @@ func (u *callFlowUI) drawMessage(a *flowArrow, cline int) int {
 	callid := msg.Call.CallID
 	src, dst := msg.Packet.Src, msg.Packet.Dst
 	msgMethod := msg.Attribute(sip.AttrMethod)
+	shortMethod := truncate(msgMethod, 3)
+	if setting.Enabled(setting.CFReinvite) && msg.IsRequest() && u.isReinvite(msg) {
+		msgMethod, shortMethod = "RE-INVITE", "reINV"
+	}
 	msgTime := sip.TimeToTime(msg.Time())
 	method := truncate(msgMethod, methodMaxLen-1)
 	hasSDP := msg.HasSDP()
@@ -462,10 +635,10 @@ func (u *callFlowUI) drawMessage(a *flowArrow, cline int) int {
 	}
 	if hasSDP && setting.HasValue(setting.CFSDPInfo, "first") {
 		m := msg.Medias[0]
-		method = fmt.Sprintf("%s (%s:%d)", truncate(msgMethod, 3), m.Address.IP, m.Address.Port)
+		method = fmt.Sprintf("%s (%s:%d)", shortMethod, m.Address.IP, m.Address.Port)
 	}
 	if hasSDP && setting.HasValue(setting.CFSDPInfo, "full") {
-		method = fmt.Sprintf("%s (%s)", truncate(msgMethod, 3), msg.Medias[0].Address.IP)
+		method = fmt.Sprintf("%s (%s)", shortMethod, msg.Medias[0].Address.IP)
 	}
 	method = truncate(method, methodMaxLen)
 	msglen := len(method)
@@ -571,6 +744,8 @@ func (u *callFlowUI) drawMessage(a *flowArrow, cline int) int {
 	}
 	if compressed {
 		win.MvPrintf(cline, startpos+distance/2-msglen/2+2, " %s ", truncate(method, 26))
+	} else if setting.Enabled(setting.CFSplitCallID) {
+		u.drawArrowPorts(win, a, aline, startpos, endpos, distance)
 	}
 	win.AttrSet(ANormal)
 
@@ -589,7 +764,11 @@ func (u *callFlowUI) drawMessage(a *flowArrow, cline int) int {
 			delta := ""
 			if u.selected == -1 {
 				if setting.Enabled(setting.CFDelta) {
-					if prev := u.group.PrevMsg(msg); prev != nil {
+					prev := u.group.PrevMsg(msg)
+					for prev != nil && hiddenRetrans(prev) {
+						prev = u.group.PrevMsg(prev)
+					}
+					if prev != nil {
 						delta = sip.TimeToDelta(prev.Time(), msg.Time())
 					}
 				}
@@ -606,6 +785,34 @@ func (u *callFlowUI) drawMessage(a *flowArrow, cline int) int {
 	}
 	win.AttrSet(ANormal)
 	return a.height
+}
+
+// drawArrowPorts prints the source and destination ports on a SIP arrow.
+// Used when columns are merged by address and the ports are not shown in the
+// column header (sngrep #244, #504).
+func (u *callFlowUI) drawArrowPorts(win *Window, a *flowArrow, aline, startpos, endpos, distance int) {
+	src := fmt.Sprintf(" %d ", a.msg.Packet.Src.Port)
+	dst := fmt.Sprintf(" %d ", a.msg.Packet.Dst.Port)
+	head := 1
+	if a.msg.Retrans != nil {
+		head = 3
+	}
+	switch a.dir {
+	case arrowSpiral:
+		win.MvPrintf(aline, startpos+5, "%d > %d", a.msg.Packet.Src.Port, a.msg.Packet.Dst.Port)
+	case arrowRight:
+		if len(src)+len(dst)+head+4 > distance {
+			return
+		}
+		win.MvPrint(aline, startpos+3, src)
+		win.MvPrint(aline, endpos-2-head-len(dst), dst)
+	case arrowLeft:
+		if len(src)+len(dst)+head+4 > distance {
+			return
+		}
+		win.MvPrint(aline, startpos+2+head+1, dst)
+		win.MvPrint(aline, endpos-3-len(src), src)
+	}
 }
 
 // streamColumns finds the source and destination columns of a RTP arrow
@@ -639,7 +846,7 @@ func (u *callFlowUI) streamColumns(a *flowArrow, stream *sip.Stream) {
 
 // drawStream draws a RTP stream or a RFC4733 event arrow
 func (u *callFlowUI) drawStream(a *flowArrow, cline int) int {
-	win := u.flowWin
+	win := u.canvas
 	stream := a.stream
 	a.line = cline
 	a.height = u.arrowHeight(a)
@@ -764,7 +971,7 @@ func (u *callFlowUI) drawStream(a *flowArrow, cline int) int {
 func (u *callFlowUI) prepareRaw(spiralAdjust bool) *Window {
 	minw := setting.IntValue(setting.CFRawMinWidth)
 	fixedw := setting.IntValue(setting.CFRawFixedWidth)
-	rawWidth := u.width - 30*len(u.columns) - 2
+	rawWidth := u.width - 30*(len(u.columns)-u.hoffset) - 2
 	if spiralAdjust && len(u.columns) > 0 {
 		last := u.columns[len(u.columns)-1]
 		for _, a := range u.arrows {
@@ -948,6 +1155,18 @@ func (u *callFlowUI) handleKey(key int) int {
 			break
 		}
 		switch action {
+		case keys.ActionLeft, keys.ActionRight:
+			if keys.FindAction(key, action) != keys.ERR {
+				// key is also bound to another action (h is help)
+				continue
+			}
+			if action == keys.ActionLeft {
+				if u.hoffset > 0 {
+					u.hoffset--
+				}
+			} else if u.hoffset < len(u.columns)-1 {
+				u.hoffset++
+			}
 		case keys.ActionDown:
 			u.move(u.curArrow + 1)
 		case keys.ActionUp:
@@ -1060,7 +1279,7 @@ func (u *callFlowUI) handleKey(key int) int {
 }
 
 func (u *callFlowUI) help() {
-	height, width := 28, 65
+	height, width := 30, 65
 	helpWindow(height, width, func(w *Window) {
 		w.MvPrint(1, 18, "Call Flow Help")
 		w.AttrOn(ColorPair(theme.BlueOnDef))
@@ -1096,6 +1315,7 @@ func (u *callFlowUI) help() {
 			"T           Restore raw preview size",
 			"D           Only show SDP messages",
 			"F6/v        Open Media Inspector (RTP streams)",
+			"Left/Right  Scroll columns horizontally",
 		}
 		for i, l := range lines {
 			w.MvPrint(8+i, 2, l)
@@ -1110,6 +1330,8 @@ func (u *callFlowUI) setGroup(group *sip.CallGroup) {
 	u.group = group
 	u.curArrow, u.selected = -1, -1
 	u.firstArrow = 0
+	u.hoffset = 0
+	u.reinvite = nil
 }
 
 func (u *callFlowUI) columnAdd(callid string, addr packet.Address) {
@@ -1117,12 +1339,13 @@ func (u *callFlowUI) columnAdd(callid string, addr packet.Address) {
 		return
 	}
 	for _, col := range u.columns {
-		if col.addr.Equals(addr) && col.colpos != 0 && len(col.callids) < u.maxcallids {
+		if u.columnAddrEquals(col, addr, true) && col.colpos != 0 && len(col.callids) < u.maxcallids {
 			col.callids = append(col.callids, callid)
 			return
 		}
 	}
-	col := &flowColumn{callids: []string{callid}, addr: addr, colpos: len(u.columns)}
+	col := &flowColumn{callids: []string{callid}, addr: addr, colpos: len(u.columns),
+		ipalias: setting.AliasValue(addr.IP)}
 	if setting.Enabled(setting.AliasPort) {
 		col.alias = setting.AliasValueVsPort(addr.IP, addr.Port)
 	} else {
@@ -1145,14 +1368,28 @@ func (u *callFlowUI) columnGet(callid string, addr packet.Address) *flowColumn {
 				return col
 			}
 		} else if matchPort {
-			if col.addr.Equals(addr) && col.hasCallID(callid) {
+			if u.columnAddrEquals(col, addr, true) && col.hasCallID(callid) {
 				return col
 			}
-		} else if col.addr.IPEquals(addr) {
+		} else if u.columnAddrEquals(col, addr, false) {
 			return col
 		}
 	}
 	return nil
+}
+
+// columnAddrEquals compares the column address with addr. With
+// cf.mergealias, all the IP addresses sharing an alias are the same column
+// (sngrep #182, #504) but different ports are still kept apart.
+func (u *callFlowUI) columnAddrEquals(col *flowColumn, addr packet.Address, port bool) bool {
+	if port && col.addr.Port != addr.Port {
+		return false
+	}
+	if col.addr.IPEquals(addr) {
+		return true
+	}
+	return setting.Enabled(setting.CFMergeAlias) && col.ipalias != col.addr.IP &&
+		col.ipalias == setting.AliasValue(addr.IP)
 }
 
 // move sets the current arrow, scrolling the flow if required
@@ -1161,6 +1398,7 @@ func (u *callFlowUI) move(index int) {
 		return
 	}
 	flowh := u.flowWin.Height()
+	u.follow = true
 	if u.curArrow < index {
 		for i := u.nextArrow(u.curArrow); i >= 0; i = u.nextArrow(i) {
 			u.curArrow = i

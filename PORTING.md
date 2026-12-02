@@ -106,6 +106,16 @@ Bug fixes and improvements:
 - **Save dialog**: on an error the dialog stays open so the name or path can
   be fixed; CSV export always escapes values starting with `= + - @`.
 - **Call flow**: RFC4733 event arrows are filtered with their stream state.
+- **Call flow display**: in-dialog INVITEs are labeled RE-INVITE
+  (`cf.reinvite`, sngrep #180); Left/Right scroll the columns horizontally
+  when they don't fit, keeping the times visible, and moving to a message
+  brings its columns into view (#210); UTF-8 text, wide characters
+  included, is shown instead of dots in the preview, raw and diff panels
+  (`cr.utf8`, #211); `cf.mergealias` puts all the addresses sharing an
+  alias in one column, ports kept apart (#182, #504); with merged columns
+  (`cf.splitcallid`, key `s`) the ports are drawn on the arrows (#244);
+  SIP over TCP/TLS/WS retransmissions are hidden (`cf.hidetcpretrans`,
+  #102).
 - The interface leaves the terminal in a clean state on SIGTERM and SIGHUP.
 - **Live capture**: the `any` device (the default) is opened without
   promiscuous mode; libpcap only warns that `any` can't be promiscuous,
