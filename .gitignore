@@ -4,3 +4,4 @@
 *.pcapng
 !testdata/*.pcap
 __pycache__/
+/build/
