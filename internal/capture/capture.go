@@ -397,6 +397,8 @@ func Close() {
 		cfg.dumper = nil
 	}
 	packet.Unlock()
+	// let the upload of the last rotated -O file finish
+	uploadWait()
 	for _, s := range sources {
 		select {
 		case <-s.done:

@@ -89,6 +89,7 @@ func rotateDumpFile() {
 	link := cfg.dumper.link
 	cfg.dumper.Close()
 	cfg.dumper = nil
+	uploadWait()
 	last := cfg.dumpMaxFiles
 	if last <= 0 {
 		// Keep all: find the first free number
@@ -107,6 +108,8 @@ func rotateDumpFile() {
 	}
 	if err := os.Rename(path, rotatedName(path, 1)); err != nil {
 		cfg.dumpErr.Store(fmt.Sprintf("Couldn't rotate output file %s: %v", path, err))
+	} else {
+		uploadRotated(rotatedName(path, 1))
 	}
 	d, err := OpenDumper(path, link)
 	if err != nil {

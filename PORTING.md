@@ -199,6 +199,11 @@ Features requested in sngrep issues:
 - **RTP over TCP** (#490): RFC 4571 framed RTP/RTCP on TCP connections of
   streams announced with `TCP/RTP/AVP` in SDP, also when a frame is split
   over segments or a segment holds several frames.
+- **Upload command** (#166): `capture.uploadcmd` runs a shell command
+  on each file saved with F2 (the result is shown in the save dialog) and
+  on each rotated `-O` file, in the background (the next rotation and
+  exit wait for it). `%f` is the quoted file path. CloudShark or any other
+  service is reached with curl, scp and the like.
 - **Custom colors** (#435): `theme.fg`, `theme.bg`, `theme.barfg`,
   `theme.accent` and `theme.bar` in the configuration replace colors of
   the selected theme with palette numbers, names or `#rrggbb` (see
