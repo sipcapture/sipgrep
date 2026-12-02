@@ -29,6 +29,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sipcapture/sipgrep/internal/packet"
 )
 
 func unhex(t *testing.T, s string) []byte {
@@ -248,5 +250,23 @@ func TestIssue439SRTP(t *testing.T) {
 	rs := CheckRTPPacket(mkPacket("10.0.0.1:40001", "10.0.0.2:50001", ts, encryptSRTCP(ca, sr, 1)))
 	if rs == nil || rs.Label() != "SRTCP" || rs.RTCP.SRCount != 1 || rs.RTCP.FLost != 64 {
 		t.Fatalf("SRTCP report: %+v", rs)
+	}
+}
+
+// A call captured after its sequence numbers wrapped: the rollover
+// counter of the first packet is found by trying the next values
+func TestSRTPLateCapture(t *testing.T) {
+	c := testCrypto(t, "AES_CM_128_HMAC_SHA1_32")
+	p := rtpBytes(0, 7, 0)
+	enc := encryptSRTP(c, p, 3)
+	s := &Stream{Type: packet.RTP, Media: &Media{Crypto: []*Crypto{c}, Msg: &Msg{Call: &Call{}}}}
+	s.Media.Msg.Call.Msgs = []*Msg{s.Media.Msg}
+	s.Media.Msg.Medias = []*Media{s.Media}
+	pkt := &packet.Packet{Payload: enc}
+	if !s.decrypt(pkt) || !bytes.Equal(pkt.Payload, p) {
+		t.Fatal("packet with rollover counter 3 not decrypted")
+	}
+	if roc, known := c.estimateIndex(0x1234, 8); !known || roc != 3 {
+		t.Fatalf("next packet: roc %d known %v", roc, known)
 	}
 }
