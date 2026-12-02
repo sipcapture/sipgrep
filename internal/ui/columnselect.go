@@ -34,8 +34,12 @@ const (
 	fldColumnsAccept = iota
 	fldColumnsSave
 	fldColumnsCancel
+	fldColumnsHeader
 	fldColumnsCount
 )
+
+// headerLabel is the label of the custom header column field
+const headerLabel = "Add header column:"
 
 type columnItem struct {
 	id      sip.AttrID
@@ -52,6 +56,8 @@ type columnSelectUI struct {
 	menuWin    *Window
 	scroll     scrollbar
 	formActive bool
+	// headerActive is true while typing a custom header name
+	headerActive bool
 }
 
 func (u *columnSelectUI) create() {
@@ -63,13 +69,15 @@ func (u *columnSelectUI) create() {
 	f[fldColumnsAccept].SetValue("[ Accept ]")
 	f[fldColumnsSave].SetValue("[  Save  ]")
 	f[fldColumnsCancel].SetValue("[ Cancel ]")
+	f[fldColumnsHeader] = NewField(1, u.width-len(headerLabel)-5, u.height-4, len(headerLabel)+3)
+	f[fldColumnsHeader].MaxLen = 64
 	u.fields = f
-	u.form = NewForm(f)
+	u.form = NewForm(f[:fldColumnsHeader])
 	u.form.Win = u.win
 	u.form.Current = -1
 
 	u.items = nil
-	for id := sip.AttrID(0); id < sip.AttrCount; id++ {
+	for _, id := range sip.AttrIDs() {
 		u.items = append(u.items, columnItem{id: id})
 	}
 	list := panelPool[panelCallList].(*callListUI)
@@ -82,13 +90,14 @@ func (u *columnSelectUI) create() {
 			}
 		}
 	}
-	u.menuWin = u.win.DerWin(10, u.width-2, 7, 0)
-	u.menu = &Menu{Win: u.win.DerWin(10, u.width-5, 7, 2), Rows: 10, Fore: ColorPair(theme.DefOnBlue)}
+	u.menuWin = u.win.DerWin(9, u.width-2, 7, 0)
+	u.menu = &Menu{Win: u.win.DerWin(9, u.width-5, 7, 2), Rows: 9, Fore: ColorPair(theme.DefOnBlue)}
 	u.scroll = scrollbar{win: u.menuWin}
 	u.formActive = false
+	u.headerActive = false
 }
 
-func (u *columnSelectUI) destroy() {}
+func (u *columnSelectUI) destroy() { HideCursor() }
 
 func (u *columnSelectUI) redraw() bool { return false }
 
@@ -113,7 +122,7 @@ func (u *columnSelectUI) draw() error {
 	win.AttrSet(ColorPair(theme.CyanOnDef))
 	win.MvPrint(3, 2, "This windows show the list of columns displayed on Call")
 	win.MvPrint(4, 2, "List. You can enable/disable using Space Bar and reorder")
-	win.MvPrint(5, 2, "them using + and - keys.")
+	win.MvPrint(5, 2, "them using + and - keys. Tab adds a SIP header column.")
 	win.AttrSet(ANormal)
 
 	u.menu.Items = u.menu.Items[:0]
@@ -143,7 +152,94 @@ func (u *columnSelectUI) draw() error {
 		}
 	}
 	u.form.Draw()
+
+	hdr := u.fields[fldColumnsHeader]
+	win.MvPrint(hdr.Row, 2, headerLabel)
+	hdr.Back = ColorPair(theme.DefOnBlue)
+	if !u.headerActive {
+		hdr.Back = AUnderline
+	}
+	hdr.Draw(win)
+	if u.headerActive {
+		y, x := hdr.CursorPos()
+		ShowCursor(win.y+y, win.x+x)
+	} else {
+		HideCursor()
+	}
 	return nil
+}
+
+// addHeaderColumn registers the typed header as a column and enables it
+func (u *columnSelectUI) addHeaderColumn() {
+	hdr := u.fields[fldColumnsHeader]
+	name := strings.TrimPrefix(strings.TrimSpace(hdr.Value()), sip.AttrHeaderPrefix)
+	if name == "" {
+		return
+	}
+	id := sip.AttrRegisterHeader(name)
+	if id < 0 {
+		dialogRun("Invalid SIP header name: %s", name)
+		return
+	}
+	hdr.Clear()
+	for i := range u.items {
+		if u.items[i].id == id {
+			u.items[i].enabled = true
+			u.menu.Current = i
+			u.menu.fix()
+			return
+		}
+	}
+	u.items = append(u.items, columnItem{id: id, enabled: true})
+	u.menu.Items = append(u.menu.Items, "")
+	u.menu.Current = len(u.items) - 1
+	u.menu.fix()
+}
+
+func (u *columnSelectUI) handleKeyHeader(key int) int {
+	fl := u.fields[fldColumnsHeader]
+	action := keys.Action(-1)
+	for {
+		action = keys.FindAction(key, action)
+		if action == keys.ERR {
+			break
+		}
+		switch action {
+		case keys.ActionPrintable:
+			if r := rune(key); r > ' ' && r < 127 {
+				fl.Insert(r)
+			}
+		case keys.ActionRight:
+			fl.Right()
+		case keys.ActionLeft:
+			fl.Left()
+		case keys.ActionBegin:
+			fl.BegLine()
+		case keys.ActionEnd:
+			fl.EndLine()
+		case keys.ActionClear:
+			fl.Clear()
+		case keys.ActionDelete:
+			fl.DelChar()
+		case keys.ActionBackspace:
+			fl.DelPrev()
+		case keys.ActionNextField:
+			u.headerActive = false
+			u.formActive = true
+			u.form.Current = fldColumnsAccept
+		case keys.ActionPrevField:
+			u.headerActive = false
+		case keys.ActionConfirm:
+			u.addHeaderColumn()
+		default:
+			continue
+		}
+		break
+	}
+	if action == keys.ERR {
+		return keyNotHandled
+	}
+	return keyHandled
 }
 
 // drawMenu draws "[*] description" rows (ncurses menu name + description)
@@ -170,8 +266,13 @@ func (u *columnSelectUI) handleMouse(key int) int {
 	if !ok || !lastMouse.click {
 		return keyHandled
 	}
+	if y == u.height-4 {
+		u.formActive = false
+		u.headerActive = true
+		return keyHandled
+	}
 	if y == u.height-2 {
-		for i, fl := range u.fields {
+		for i, fl := range u.fields[:fldColumnsHeader] {
 			if x >= fl.Col && x < fl.Col+fl.Width {
 				u.formActive = true
 				u.form.Current = i
@@ -186,6 +287,7 @@ func (u *columnSelectUI) handleMouse(key int) int {
 			return keyHandled
 		}
 		u.formActive = false
+		u.headerActive = false
 		u.menu.Current = row
 		return u.handleKeyMenu(keys.ActionKey(keys.ActionSelect))
 	}
@@ -193,6 +295,9 @@ func (u *columnSelectUI) handleMouse(key int) int {
 }
 
 func (u *columnSelectUI) handleKey(key int) int {
+	if u.headerActive {
+		return u.handleKeyHeader(key)
+	}
 	if u.formActive {
 		return u.handleKeyForm(key)
 	}
@@ -229,8 +334,7 @@ func (u *columnSelectUI) handleKeyMenu(key int) int {
 				u.menu.Up()
 			}
 		case keys.ActionNextField:
-			u.formActive = true
-			u.form.Current = fldColumnsAccept
+			u.headerActive = true
 		case keys.ActionConfirm:
 			u.updateColumns()
 			uiDestroy(u)
