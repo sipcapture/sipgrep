@@ -1,0 +1,1044 @@
+// Package capture reads packets from network devices, pcap files and HEP
+// sockets, reassembles IP fragments and TCP streams and feeds the SIP and
+// RTP parsers.
+package capture
+
+import (
+	"bufio"
+	"compress/gzip"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/google/gopacket"
+	"github.com/google/gopacket/layers"
+	"github.com/google/gopacket/pcapgo"
+
+	"github.com/sipcapture/sipgrep/internal/media"
+	"github.com/sipcapture/sipgrep/internal/packet"
+	"github.com/sipcapture/sipgrep/internal/setting"
+	"github.com/sipcapture/sipgrep/internal/sip"
+)
+
+// Capture limits
+const (
+	MaxCaptureLen   = 20480
+	MaximumSnaplen  = 262144
+	maxPendingReasm = 1024
+)
+
+// Storage modes
+const (
+	StorageNone = iota
+	StorageMemory
+	StorageDisk
+)
+
+type liveHandle interface {
+	packetReader
+	SetBPFFilter(expr string) error
+	Close() error
+}
+
+type packetReader interface {
+	ReadPacketData() ([]byte, gopacket.CaptureInfo, error)
+}
+
+// bpfMatcher filters packets of offline sources
+type bpfMatcher interface {
+	Matches(ci gopacket.CaptureInfo, data []byte) bool
+}
+
+// Source is a capture source (device, file or HEP socket)
+type Source struct {
+	running  atomic.Bool
+	isPcap   bool
+	link     int
+	linkHL   int
+	infile   string
+	device   string
+	reader   packetReader
+	ngReader *pcapgo.NgReader
+	live     liveHandle
+	bpf      bpfMatcher
+	closer   io.Closer
+	run      func(s *Source)
+	ipReasm  []*packet.Packet
+	tcpReasm []*packet.Packet
+	lastErr  string
+	done     chan struct{}
+}
+
+type config struct {
+	limit      int
+	bufferSize int
+	rtpCapture bool
+	rotate     bool
+	paused     atomic.Bool
+	storage    int
+	keyfile    string
+	tlsServer  packet.Address
+	filter     string
+	dumper     *Dumper
+	dumpFile   string
+	dumpInfo   os.FileInfo
+	sources    []*Source
+}
+
+var (
+	cfg         config
+	sigusr1     atomic.Bool
+	sourcesLock sync.Mutex
+)
+
+// Init initializes the capture configuration
+func Init(limit int, rtpCapture, rotate bool, bufferSize int) {
+	cfg.limit = limit
+	cfg.bufferSize = bufferSize
+	cfg.rtpCapture = rtpCapture
+	cfg.rotate = rotate
+	cfg.paused.Store(false)
+	switch {
+	case setting.HasValue(setting.CaptureStorage, "none"):
+		cfg.storage = StorageNone
+	case setting.HasValue(setting.CaptureStorage, "memory"):
+		cfg.storage = StorageMemory
+	case setting.HasValue(setting.CaptureStorage, "disk"):
+		cfg.storage = StorageDisk
+	}
+	cfg.tlsServer = packet.AddressFromString(setting.Value(setting.CaptureTLSServer))
+	installSignals()
+}
+
+// Deinit stops all capture sources
+func Deinit() { Close() }
+
+func addSource(s *Source) {
+	sourcesLock.Lock()
+	cfg.sources = append(cfg.sources, s)
+	sourcesLock.Unlock()
+}
+
+func newSource() *Source { return &Source{done: make(chan struct{})} }
+
+// Online adds a live capture source for a network device
+func Online(dev string) error {
+	s := newSource()
+	h, link, err := openLive(dev, cfg.bufferSize)
+	if err != nil {
+		return err
+	}
+	s.live = h
+	s.reader = h
+	s.closer = h
+	s.device = dev
+	s.isPcap = true
+	s.link = link
+	if s.linkHL = DatalinkSize(link); s.linkHL == -1 {
+		h.Close()
+		return fmt.Errorf("Unable to handle linktype %d", link)
+	}
+	s.run = readLoop
+	addSource(s)
+	return nil
+}
+
+type multiCloser []io.Closer
+
+func (m multiCloser) Close() error {
+	for _, c := range m {
+		c.Close()
+	}
+	return nil
+}
+
+// Offline adds a pcap/pcapng file (optionally gzip compressed) as source.
+// Use "-" to read from standard input.
+func Offline(infile string) error {
+	s := newSource()
+	var f *os.File
+	if infile == "-" {
+		f = os.Stdin
+		infile = "/dev/stdin"
+	} else {
+		var err error
+		if f, err = os.Open(infile); err != nil {
+			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
+		}
+	}
+	closers := multiCloser{f}
+	br := bufio.NewReaderSize(f, 1<<16)
+	var r io.Reader = br
+	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		gz, err := gzip.NewReader(br)
+		if err != nil {
+			f.Close()
+			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
+		}
+		closers = append(closers, gz)
+		r = bufio.NewReaderSize(gz, 1<<16)
+	}
+	peek, _ := r.(*bufio.Reader).Peek(4)
+	if len(peek) == 4 && binary.LittleEndian.Uint32(peek) == 0x0A0D0D0A {
+		ng, err := pcapgo.NewNgReader(r, pcapgo.DefaultNgReaderOptions)
+		if err != nil {
+			f.Close()
+			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
+		}
+		s.reader = ng
+		s.ngReader = ng
+		s.link = int(ng.LinkType())
+	} else {
+		pr, err := pcapgo.NewReader(r)
+		if err != nil {
+			f.Close()
+			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
+		}
+		s.reader = pr
+		s.link = int(pr.LinkType())
+	}
+	s.closer = closers
+	s.infile = infile
+	s.isPcap = true
+	if s.linkHL = DatalinkSize(s.link); s.linkHL == -1 {
+		f.Close()
+		return fmt.Errorf("Unable to handle linktype %d", s.link)
+	}
+	s.run = readLoop
+	addSource(s)
+	return nil
+}
+
+func readLoop(s *Source) {
+	for {
+		data, ci, err := s.reader.ReadPacketData()
+		if err != nil {
+			if isTimeout(err) {
+				select {
+				case <-s.done:
+					return
+				default:
+				}
+				continue
+			}
+			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+				s.lastErr = err.Error()
+			}
+			return
+		}
+		select {
+		case <-s.done:
+			return
+		default:
+		}
+		if s.bpf != nil && !s.bpf.Matches(ci, data) {
+			continue
+		}
+		link, linkHL := s.link, s.linkHL
+		if s.ngReader != nil && ci.InterfaceIndex > 0 {
+			if iface, err := s.ngReader.Interface(ci.InterfaceIndex); err == nil {
+				link = int(iface.LinkType)
+				if linkHL = DatalinkSize(link); linkHL < 0 {
+					continue
+				}
+			}
+		}
+		hdr := packet.CaptureInfo{Timestamp: ci.Timestamp, CapLen: ci.CaptureLength, Len: ci.Length}
+		s.parsePacket(hdr, data, link, linkHL)
+	}
+}
+
+// LaunchThreads starts reading from all sources
+func LaunchThreads() error {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	for _, s := range cfg.sources {
+		s.running.Store(true)
+		go func(s *Source) {
+			defer s.running.Store(false)
+			s.run(s)
+		}(s)
+	}
+	return nil
+}
+
+// Close stops all capture sources and closes the dump file
+func Close() {
+	sourcesLock.Lock()
+	sources := cfg.sources
+	sourcesLock.Unlock()
+	packet.Lock()
+	if cfg.dumper != nil {
+		cfg.dumper.Close()
+		cfg.dumper = nil
+	}
+	packet.Unlock()
+	for _, s := range sources {
+		select {
+		case <-s.done:
+		default:
+			close(s.done)
+		}
+		if s.closer != nil {
+			s.closer.Close()
+		}
+	}
+	eepDeinit()
+}
+
+func be16(b []byte) uint16 { return binary.BigEndian.Uint16(b) }
+func be32(b []byte) uint32 { return binary.BigEndian.Uint32(b) }
+
+// parsePacket processes a captured frame
+func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL int) {
+	if cfg.paused.Load() {
+		return
+	}
+	if cfg.limit > 0 && !cfg.rotate {
+		packet.Lock()
+		full := sip.Count() >= cfg.limit
+		packet.Unlock()
+		if full {
+			return
+		}
+	}
+	if len(raw) > MaxCaptureLen {
+		return
+	}
+	pkt, l4 := s.reasmIP(hdr, raw, link, linkHL)
+	if pkt == nil {
+		return
+	}
+	switch {
+	case pkt.Proto == packet.ProtoUDP:
+		if len(l4) < 8 {
+			return
+		}
+		pkt.Src.Port = be16(l4)
+		pkt.Dst.Port = be16(l4[2:])
+		payload := l4[8:]
+		if setting.Enabled(setting.CaptureEEP) {
+			if hep := eepReceiveV3(payload); hep != nil {
+				hep.Frames = nil
+				hep.AddFrame(hdr, raw)
+				hep.LinkType = link
+				pkt = hep
+				break
+			}
+		}
+		pkt.Type = packet.SIPUDP
+		pkt.SetPayload(payload)
+	case pkt.Proto == packet.ProtoTCP:
+		if len(l4) < 20 {
+			return
+		}
+		off := int(l4[12]>>4) * 4
+		pkt.Src.Port = be16(l4)
+		pkt.Dst.Port = be16(l4[2:])
+		var payload []byte
+		if off <= len(l4) {
+			payload = l4[off:]
+		}
+		flags := l4[13]
+		seq := be32(l4[4:])
+		pkt.Type = packet.SIPTCP
+		pkt.SetPayload(payload)
+		if pkt = s.reasmTCP(pkt, seq, flags, len(payload)); pkt == nil {
+			return
+		}
+		if cfg.keyfile != "" {
+			tlsProcessSegment(pkt, flags)
+		}
+		wsCheckPacket(pkt)
+	case setting.Enabled(setting.CaptureESP) && pkt.Proto == packet.ProtoESP:
+		proto, sport, dport, poff, plen, ok := ESPNullParse(l4)
+		if !ok {
+			return
+		}
+		pkt.Proto = proto
+		pkt.Src.Port = sport
+		pkt.Dst.Port = dport
+		payload := l4[poff : poff+plen]
+		pkt.SetPayload(payload)
+		if proto == packet.ProtoUDP {
+			pkt.Type = packet.SIPUDP
+		} else {
+			tcp := l4[ESPHeaderLen:]
+			pkt.Type = packet.SIPTCP
+			if pkt = s.reasmTCP(pkt, be32(tcp[4:]), tcp[13], plen); pkt == nil {
+				return
+			}
+			wsCheckPacket(pkt)
+		}
+	default:
+		return
+	}
+	if pkt.LinkType == 0 {
+		pkt.LinkType = link
+	}
+	packet.Lock()
+	if parse(pkt) {
+		eepSend(pkt)
+		dumpPacket(pkt)
+		if cfg.storage == StorageNone {
+			pkt.FreeFrames()
+		}
+	}
+	packet.Unlock()
+}
+
+func ipString(b []byte) string { return net.IP(b).String() }
+
+// reasmIP parses the IP layer (handling IPIP and fragments). Returns the
+// packet and its transport layer data.
+func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) (*packet.Packet, []byte) {
+	caplen := len(data)
+	if link == dltEN10MB {
+		for linkHL+4 <= caplen {
+			et := be16(data[linkHL-2:])
+			if et != 0x8100 && et != 0x88a8 && et != 0x9100 {
+				break
+			}
+			linkHL += 4
+		}
+	}
+	if link == dltLinuxSLL && caplen >= 16 && be16(data[14:]) == 0x8100 {
+		linkHL += 4
+	}
+	if link == dltNFLog {
+		for linkHL+8 <= caplen {
+			tlvLen := int(binary.LittleEndian.Uint16(data[linkHL:]))
+			tlvType := binary.LittleEndian.Uint16(data[linkHL+2:])
+			if tlvType == 9 { // NFULA_PAYLOAD
+				linkHL += 4
+				break
+			}
+			alen := (tlvLen + 3) &^ 3
+			if tlvLen < 4 || linkHL+alen > caplen {
+				return nil, nil
+			}
+			linkHL += alen
+		}
+	}
+	if linkHL >= caplen {
+		return nil, nil
+	}
+	var (
+		ipVer             int
+		ipProto           uint8
+		ipHL, ipLen       int
+		ipOff             uint16
+		ipFrag            bool
+		ipFragOff         int
+		ipID              uint32
+		src, dst          packet.Address
+		ip6More, ip6Frag6 bool
+	)
+	size := caplen - linkHL
+	for size >= 20 {
+		ip := data[linkHL:]
+		ipVer = int(ip[0] >> 4)
+		ipFrag, ipFragOff, ipID, ip6Frag6 = false, 0, 0, false
+		switch ipVer {
+		case 4:
+			ipHL = int(ip[0]&0x0f) * 4
+			ipProto = ip[9]
+			ipOff = be16(ip[6:])
+			ipLen = int(be16(ip[2:]))
+			if ipLen == 0 { // TSO: length not filled by the kernel
+				ipLen = len(ip)
+			}
+			ipFrag = ipOff&0x3fff != 0
+			if ipFrag {
+				ipFragOff = int(ipOff&0x1fff) * 8
+			}
+			ipID = uint32(be16(ip[4:]))
+			src.IP = ipString(ip[12:16])
+			dst.IP = ipString(ip[16:20])
+		case 6:
+			if len(ip) < 40 {
+				return nil, nil
+			}
+			ipHL = 40
+			ipProto = ip[6]
+			ipLen = int(be16(ip[4:])) + ipHL
+			if ipProto == packet.ProtoFragment {
+				if caplen < linkHL+ipHL+8 || ipLen < ipHL+8 {
+					return nil, nil
+				}
+				ipFrag = true
+				ip6Frag6 = true
+				offlg := be16(ip[ipHL+2:])
+				ipFragOff = int(offlg & 0xfff8)
+				ip6More = offlg&1 != 0
+				ipID = be32(ip[ipHL+4:])
+			}
+			src.IP = ipString(ip[8:24])
+			dst.IP = ipString(ip[24:40])
+		default:
+			return nil, nil
+		}
+		if ipHL < 20 || ipLen < ipHL {
+			return nil, nil
+		}
+		caplen = linkHL + ipLen
+		if caplen > len(data) {
+			caplen = len(data)
+		}
+		size = caplen - linkHL - ipHL
+		if size < 0 {
+			return nil, nil
+		}
+		if (ipProto == packet.ProtoIPIP || ipProto == packet.ProtoIPv6) && !ipFrag {
+			linkHL += ipHL
+			continue
+		}
+		break
+	}
+	if caplen > MaxCaptureLen {
+		return nil, nil
+	}
+	if ipVer == 4 && len(data) < linkHL+20 {
+		return nil, nil
+	}
+	if ipVer == 6 && len(data) < linkHL+40 {
+		return nil, nil
+	}
+	if ipVer != 4 && ipVer != 6 {
+		return nil, nil
+	}
+	if !ipFrag {
+		pkt := packet.New(uint8(ipVer), ipProto, src, dst, ipID)
+		pkt.AddFrame(hdr, data)
+		return pkt, data[linkHL+ipHL : caplen]
+	}
+
+	// Fragmented packet: find the reassembly entry
+	var pkt *packet.Packet
+	for _, p := range s.ipReasm {
+		if p.Src.Equals(src) && p.Dst.Equals(dst) && p.IPID == ipID {
+			pkt = p
+			break
+		}
+	}
+	if pkt != nil {
+		pkt.AddFrame(hdr, data)
+	} else {
+		pkt = packet.New(uint8(ipVer), ipProto, src, dst, ipID)
+		pkt.LinkType = link
+		pkt.AddFrame(hdr, data)
+		if len(s.ipReasm) >= maxPendingReasm {
+			s.ipReasm = s.ipReasm[1:]
+		}
+		s.ipReasm = append(s.ipReasm, pkt)
+	}
+	pkt.IPCapLen += uint32(ipLen - ipHL)
+	if ip6Frag6 {
+		pkt.IPCapLen -= 8
+	}
+	if ipVer == 4 && ipOff&0x2000 == 0 {
+		pkt.IPExpLen = uint32(ipFragOff + ipLen - ipHL)
+	}
+	if ipVer == 6 && ip6Frag6 && !ip6More {
+		pkt.IPExpLen = uint32(ipFragOff + ipLen - ipHL - 8)
+	}
+	if pkt.IPCapLen != pkt.IPExpLen {
+		return nil, nil
+	}
+	defer func() {
+		for i, p := range s.ipReasm {
+			if p == pkt {
+				s.ipReasm = append(s.ipReasm[:i], s.ipReasm[i+1:]...)
+				break
+			}
+		}
+	}()
+	total := 0
+	type piece struct {
+		off  int
+		data []byte
+	}
+	var pieces []piece
+	for _, f := range pkt.Frames {
+		fd := f.Data
+		if len(fd) < linkHL+ipHL {
+			return nil, nil
+		}
+		fip := fd[linkHL:]
+		switch ipVer {
+		case 4:
+			fhl := int(fip[0]&0x0f) * 4
+			flen := int(be16(fip[2:]))
+			foff := int(be16(fip[6:])&0x1fff) * 8
+			if flen < fhl || len(fd) < linkHL+flen || linkHL+ipHL+foff+flen-fhl > MaxCaptureLen {
+				return nil, nil
+			}
+			pieces = append(pieces, piece{foff, fip[fhl:flen]})
+			total += flen - fhl
+		case 6:
+			if len(fd) < linkHL+ipHL+8 {
+				return nil, nil
+			}
+			flen := int(be16(fip[4:]))
+			foff := int(be16(fip[ipHL+2:]) & 0xfff8)
+			if flen < 8 || len(fd) < linkHL+ipHL+flen || linkHL+ipHL+foff+flen > MaxCaptureLen {
+				return nil, nil
+			}
+			pieces = append(pieces, piece{foff, fip[ipHL+8 : ipHL+flen]})
+			total += flen - 8
+			pkt.Proto = fip[ipHL]
+		}
+	}
+	buf := make([]byte, total)
+	for _, p := range pieces {
+		if p.off+len(p.data) > len(buf) {
+			return nil, nil
+		}
+		copy(buf[p.off:], p.data)
+	}
+	if linkHL+ipHL+total > MaxCaptureLen {
+		return nil, nil
+	}
+	return pkt, buf
+}
+
+// reasmTCP reassembles SIP messages split in several TCP segments
+func (s *Source) reasmTCP(pkt *packet.Packet, seq uint32, flags uint8, sizePayload int) *packet.Packet {
+	if sizePayload <= 0 {
+		return pkt
+	}
+	payload := pkt.Payload
+	var r *packet.Packet
+	idx := -1
+	for i, p := range s.tcpReasm {
+		if p.Src.Equals(pkt.Src) && p.Dst.Equals(pkt.Dst) {
+			r, idx = p, i
+			break
+		}
+	}
+	remove := func() {
+		for i, p := range s.tcpReasm {
+			if p == r {
+				s.tcpReasm = append(s.tcpReasm[:i], s.tcpReasm[i+1:]...)
+				return
+			}
+		}
+	}
+	if r != nil {
+		for _, f := range pkt.Frames {
+			r.AddFrame(f.Header, f.Data)
+		}
+		_ = idx
+	} else {
+		r = pkt
+		if len(s.tcpReasm) >= maxPendingReasm {
+			s.tcpReasm = s.tcpReasm[1:]
+		}
+		s.tcpReasm = append(s.tcpReasm, r)
+	}
+	if r.TCPSeq == 0 {
+		r.TCPSeq = seq
+	}
+	if len(r.Frames) == 1 {
+		r.SetPayload(payload)
+	} else {
+		if len(r.Payload)+len(payload) > MaxCaptureLen {
+			remove()
+			return nil
+		}
+		var np []byte
+		if r.TCPSeq < seq {
+			r.TCPSeq = seq
+			np = append(append(np, r.Payload...), payload...)
+		} else {
+			np = append(append(np, payload...), r.Payload...)
+		}
+		r.Payload = np
+	}
+	if len(r.Payload) > MaxCaptureLen {
+		remove()
+		return nil
+	}
+	full := append([]byte(nil), r.Payload...)
+	switch sip.ValidatePacket(r) {
+	case sip.ValidateCompleteSIP:
+		remove()
+		return r
+	case sip.ValidateMultipleSIP:
+		remove()
+		cont := r.Clone()
+		if diff := len(full) - len(r.Payload); diff > 0 && diff < MaxCaptureLen {
+			cont.SetPayload(full[len(r.Payload):])
+			s.tcpReasm = append(s.tcpReasm, cont)
+		}
+		return r
+	case sip.ValidateNotSIP:
+		if flags&0x08 != 0 { // PSH
+			remove()
+			return r
+		}
+	}
+	return nil
+}
+
+// wsCheckPacket decodes a WebSocket text frame carrying SIP
+func wsCheckPacket(pkt *packet.Packet) bool {
+	p := pkt.Payload
+	if len(p) <= 2 {
+		return false
+	}
+	if p[0]&0x0f != 0x1 { // text frame
+		return false
+	}
+	masked := p[1]&0x80 != 0
+	l := int(p[1] & 0x7f)
+	off := 2
+	switch l {
+	case 126:
+		off += 2
+	case 127:
+		off += 8
+	}
+	if len(p)-off <= 0 {
+		return false
+	}
+	var key []byte
+	if masked {
+		if len(p)-off-4 <= 0 {
+			return false
+		}
+		key = p[off : off+4]
+		off += 4
+	}
+	data := append([]byte(nil), p[off:]...)
+	if len(data) == 0 {
+		return false
+	}
+	if masked {
+		for i := range data {
+			data[i] ^= key[i%4]
+		}
+	}
+	pkt.Payload = data
+	if pkt.Type == packet.SIPTLS {
+		pkt.Type = packet.SIPWSS
+	} else {
+		pkt.Type = packet.SIPWS
+	}
+	return true
+}
+
+// parse processes a complete packet: SIP message, RTP or media inspector.
+// Returns true when the packet has been stored. Caller holds the lock.
+func parse(pkt *packet.Packet) bool {
+	if media.Standalone() {
+		if media.Ingest(pkt) {
+			pkt.Type = packet.RTP
+			dumpPacket(pkt)
+		}
+		return false
+	}
+	if media.Enabled() {
+		media.Ingest(pkt)
+	}
+	if len(pkt.Payload) > 0 {
+		if sip.CheckPacket(pkt) != nil {
+			return true
+		}
+		if stream := sip.CheckRTPPacket(pkt); stream != nil {
+			pkt.Type = packet.RTP
+			if cfg.rtpCapture {
+				stream.Call().AddRTPPacket(pkt)
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsOnline returns true if no source is a file
+func IsOnline() bool {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	for _, s := range cfg.sources {
+		if s.infile != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// IsRunning returns true if any source is still reading
+func IsRunning() bool {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	for _, s := range cfg.sources {
+		if s.running.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+// SetBPFFilter sets a BPF filter in all pcap sources
+func SetBPFFilter(filter string) error {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	for _, s := range cfg.sources {
+		if !s.isPcap {
+			continue
+		}
+		if s.live != nil {
+			if err := s.live.SetBPFFilter(filter); err != nil {
+				return err
+			}
+			continue
+		}
+		m, err := compileBPF(s.link, filter)
+		if err != nil {
+			return err
+		}
+		s.bpf = m
+	}
+	cfg.filter = filter
+	return nil
+}
+
+// BPFFilter returns the current BPF filter
+func BPFFilter() string { return cfg.filter }
+
+// SetPaused pauses or resumes the capture
+func SetPaused(p bool) { cfg.paused.Store(p) }
+
+// Paused returns true if capture is paused
+func Paused() bool { return cfg.paused.Load() }
+
+// StatusDesc returns the capture status text
+func StatusDesc() string {
+	online, offline, loading := 0, 0, 0
+	sourcesLock.Lock()
+	for _, s := range cfg.sources {
+		if s.infile != "" {
+			offline++
+			if s.running.Load() {
+				loading++
+			}
+		} else if s.device != "" {
+			online++
+		}
+	}
+	sourcesLock.Unlock()
+	if EEPListenPort() != "" {
+		online++
+	}
+	kind := "Mixed"
+	if online > 0 && offline == 0 {
+		kind = "Online"
+	} else if online == 0 && offline > 0 {
+		kind = "Offline"
+	}
+	if Paused() {
+		return kind + " (Paused)"
+	}
+	if loading > 0 {
+		return kind + " (Loading)"
+	}
+	return kind
+}
+
+// InputFile returns the input file name (or "Multiple files")
+func InputFile() string {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	files := 0
+	name := ""
+	for _, s := range cfg.sources {
+		if s.infile != "" {
+			files++
+			name = filepath.Base(s.infile)
+		}
+	}
+	if len(cfg.sources) == 1 || files == 1 {
+		return name
+	}
+	if files > 1 {
+		return "Multiple files"
+	}
+	return ""
+}
+
+// Device returns the capture device (or "multi")
+func Device() string {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	devs := []string{}
+	for _, s := range cfg.sources {
+		if s.device != "" {
+			devs = append(devs, s.device)
+		}
+	}
+	if len(devs) == 1 {
+		return devs[0]
+	}
+	if len(devs) > 1 {
+		return "multi"
+	}
+	return ""
+}
+
+// Keyfile returns the TLS private key file
+func Keyfile() string { return cfg.keyfile }
+
+// SetKeyfile sets the TLS private key file
+func SetKeyfile(f string) { cfg.keyfile = f }
+
+// TLSServer returns the configured TLS server address
+func TLSServer() packet.Address { return cfg.tlsServer }
+
+// SourcesCount returns the number of capture sources
+func SourcesCount() int {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	return len(cfg.sources)
+}
+
+// LastError returns the last error of the capture sources
+func LastError() string {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	var errs []string
+	for _, s := range cfg.sources {
+		if s.lastErr != "" {
+			errs = append(errs, s.lastErr)
+		}
+	}
+	return strings.Join(errs, "; ")
+}
+
+// LinkType returns the datalink of the first source (for dump files)
+func LinkType() int {
+	sourcesLock.Lock()
+	defer sourcesLock.Unlock()
+	if len(cfg.sources) > 0 {
+		return cfg.sources[0].link
+	}
+	return dltEN10MB
+}
+
+// SetDumper sets the -O output dumper
+func SetDumper(d *Dumper, file string) {
+	cfg.dumper = d
+	cfg.dumpFile = file
+	if fi, err := os.Stat(file); err == nil {
+		cfg.dumpInfo = fi
+	}
+}
+
+func dumpPacket(pkt *packet.Packet) {
+	if cfg.dumper == nil && cfg.dumpFile == "" {
+		return
+	}
+	if sigusr1.Swap(false) && cfg.dumpFile != "" {
+		fi, err := os.Stat(cfg.dumpFile)
+		if err != nil || cfg.dumpInfo == nil || !os.SameFile(fi, cfg.dumpInfo) {
+			if cfg.dumper != nil {
+				cfg.dumper.Close()
+			}
+			d, err := OpenDumper(cfg.dumpFile, LinkType())
+			if err != nil {
+				cfg.dumper = nil
+				return
+			}
+			cfg.dumper = d
+			cfg.dumpInfo, _ = os.Stat(cfg.dumpFile)
+		}
+	}
+	if cfg.dumper != nil {
+		cfg.dumper.WritePacket(pkt)
+	}
+}
+
+// PacketTimeSort sorts packets by capture time (stable)
+func PacketTimeSort(pkts []*packet.Packet) {
+	for i := 1; i < len(pkts); i++ {
+		for j := i; j > 0 && pkts[j].Time().Before(pkts[j-1].Time()); j-- {
+			pkts[j], pkts[j-1] = pkts[j-1], pkts[j]
+		}
+	}
+}
+
+// Dumper writes packets to a pcap file (gzip compressed if .gz)
+type Dumper struct {
+	f  *os.File
+	gz *gzip.Writer
+	bw *bufio.Writer
+	w  *pcapgo.Writer
+}
+
+// OpenDumper creates a pcap file for writing
+func OpenDumper(path string, link int) (*Dumper, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0644)
+	if err != nil {
+		return nil, err
+	}
+	d := &Dumper{f: f}
+	var w io.Writer = f
+	if strings.HasSuffix(path, ".gz") {
+		d.gz = gzip.NewWriter(f)
+		w = d.gz
+	}
+	d.bw = bufio.NewWriter(w)
+	d.w = pcapgo.NewWriter(d.bw)
+	if err := d.w.WriteFileHeader(MaximumSnaplen, layersLinkType(link)); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+// WritePacket writes all frames of a packet
+func (d *Dumper) WritePacket(pkt *packet.Packet) {
+	if d == nil || pkt == nil {
+		return
+	}
+	for _, f := range pkt.Frames {
+		if f.Data == nil {
+			continue
+		}
+		ci := gopacket.CaptureInfo{Timestamp: f.Header.Timestamp, CaptureLength: len(f.Data), Length: f.Header.Len}
+		if ci.Length < len(f.Data) {
+			ci.Length = len(f.Data)
+		}
+		_ = d.w.WritePacket(ci, f.Data)
+	}
+	d.Flush()
+}
+
+// Flush flushes buffered data to disk
+func (d *Dumper) Flush() {
+	d.bw.Flush()
+	if d.gz != nil {
+		d.gz.Flush()
+	}
+}
+
+// Close closes the dump file
+func (d *Dumper) Close() {
+	if d == nil {
+		return
+	}
+	d.bw.Flush()
+	if d.gz != nil {
+		d.gz.Close()
+	}
+	d.f.Close()
+}
+
+func layersLinkType(link int) layers.LinkType { return layers.LinkType(link) }

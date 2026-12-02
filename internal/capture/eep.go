@@ -1,0 +1,592 @@
+package capture
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sipcapture/sipgrep/internal/packet"
+	"github.com/sipcapture/sipgrep/internal/setting"
+)
+
+// HEP/EEP constants
+const (
+	eepTCPMaxClients = 64
+	hepCtrlLen       = 6
+	hepChunkLen      = 6
+	afInet           = 2
+	afInet6          = 10
+)
+
+// HEPv3 chunk types
+const (
+	chunkInvalid       = 0
+	chunkFamily        = 1
+	chunkProto         = 2
+	chunkSrcIP4        = 3
+	chunkDstIP4        = 4
+	chunkSrcIP6        = 5
+	chunkDstIP6        = 6
+	chunkSrcPort       = 7
+	chunkDstPort       = 8
+	chunkTsSec         = 9
+	chunkTsUsec        = 10
+	chunkProtoType     = 11
+	chunkCaptID        = 12
+	chunkKeepTm        = 13
+	chunkAuthKey       = 14
+	chunkPayload       = 15
+	chunkCorrelationID = 17
+)
+
+var eep struct {
+	// client
+	version  int
+	host     string
+	port     string
+	password string
+	captID   int
+	tcp      bool
+	conn     net.Conn
+	sendLock sync.Mutex
+	// server
+	srvVersion  int
+	srvHost     string
+	srvPort     string
+	srvPassword string
+	srvTCP      bool
+	udpConn     net.PacketConn
+	listener    net.Listener
+}
+
+// EEPInit initializes HEP sending and listening using current settings
+func EEPInit() error {
+	if setting.Enabled(setting.EEPSend) {
+		eep.version = setting.IntValue(setting.EEPSendVer)
+		eep.host = setting.Value(setting.EEPSendAddr)
+		eep.port = setting.Value(setting.EEPSendPort)
+		eep.password = setting.Value(setting.EEPSendPass)
+		eep.captID = setting.IntValue(setting.EEPSendID)
+		eep.tcp = setting.HasValue(setting.EEPSendProto, "tcp")
+		if eep.tcp && eep.version != 3 {
+			return errors.New("EEP client: TCP send requires HEP version 3")
+		}
+		network := "udp"
+		if eep.tcp {
+			network = "tcp"
+		}
+		conn, err := net.DialTimeout(network, net.JoinHostPort(eep.host, eep.port), 5*time.Second)
+		if err != nil {
+			return fmt.Errorf("Sender socket connection failed: %v", err)
+		}
+		eep.conn = conn
+	}
+	if setting.Enabled(setting.EEPListen) {
+		eep.srvVersion = setting.IntValue(setting.EEPListenVer)
+		eep.srvHost = setting.Value(setting.EEPListenAddr)
+		eep.srvPort = setting.Value(setting.EEPListenPort)
+		eep.srvPassword = setting.Value(setting.EEPListenPass)
+		eep.srvTCP = setting.HasValue(setting.EEPListenProto, "tcp")
+		if eep.srvTCP && eep.srvVersion != 3 {
+			return errors.New("EEP server: TCP listen requires HEP version 3")
+		}
+		addr := net.JoinHostPort(eep.srvHost, eep.srvPort)
+		var err error
+		if eep.srvTCP {
+			eep.listener, err = net.Listen("tcp", addr)
+		} else {
+			eep.udpConn, err = net.ListenPacket("udp", addr)
+		}
+		if err != nil {
+			return fmt.Errorf("Error binding address: %v", err)
+		}
+		s := newSource()
+		s.isPcap = false
+		s.link = dltEN10MB
+		s.linkHL = DatalinkSize(dltEN10MB)
+		s.run = eepServe
+		addSource(s)
+	}
+	return nil
+}
+
+func eepDeinit() {
+	if eep.conn != nil {
+		eep.conn.Close()
+		eep.conn = nil
+	}
+	if eep.udpConn != nil {
+		eep.udpConn.Close()
+	}
+	if eep.listener != nil {
+		eep.listener.Close()
+	}
+}
+
+// EEPSendPort returns the HEP send port ("" when disabled)
+func EEPSendPort() string {
+	if eep.conn == nil {
+		return ""
+	}
+	return eep.port
+}
+
+// EEPListenPort returns the HEP listen port ("" when disabled)
+func EEPListenPort() string {
+	if eep.udpConn == nil && eep.listener == nil {
+		return ""
+	}
+	return eep.srvPort
+}
+
+func eepParsePacket(pkt *packet.Packet) {
+	packet.Lock()
+	if parse(pkt) {
+		dumpPacket(pkt)
+	}
+	packet.Unlock()
+}
+
+func eepServe(s *Source) {
+	if eep.srvTCP {
+		eepTCPLoop()
+		return
+	}
+	buf := make([]byte, MaxCaptureLen)
+	for {
+		n, _, err := eep.udpConn.ReadFrom(buf)
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			continue
+		}
+		var pkt *packet.Packet
+		switch eep.srvVersion {
+		case 2:
+			pkt = eepReceiveV2(buf[:n])
+		case 3:
+			pkt = eepReceiveV3(buf[:n])
+		}
+		if pkt != nil {
+			eepParsePacket(pkt)
+		}
+	}
+}
+
+func eepTCPLoop() {
+	sem := make(chan struct{}, eepTCPMaxClients)
+	for {
+		conn, err := eep.listener.Accept()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			continue
+		}
+		select {
+		case sem <- struct{}{}:
+		default:
+			conn.Close()
+			continue
+		}
+		go func(c net.Conn) {
+			defer func() { c.Close(); <-sem }()
+			eepTCPClient(c)
+		}(conn)
+	}
+}
+
+func eepTCPClient(c net.Conn) {
+	buf := make([]byte, 0, MaxCaptureLen)
+	tmp := make([]byte, MaxCaptureLen)
+	for {
+		n, err := c.Read(tmp[:MaxCaptureLen-len(buf)])
+		if n > 0 {
+			buf = append(buf, tmp[:n]...)
+		}
+		for len(buf) >= hepCtrlLen {
+			if string(buf[:4]) != "HEP3" {
+				return
+			}
+			l := int(binary.BigEndian.Uint16(buf[4:]))
+			if l < hepCtrlLen || l >= MaxCaptureLen {
+				return
+			}
+			if len(buf) < l {
+				break
+			}
+			if pkt := eepReceiveV3(buf[:l]); pkt != nil {
+				eepParsePacket(pkt)
+			}
+			buf = append(buf[:0], buf[l:]...)
+		}
+		if err != nil {
+			if err != io.EOF {
+				return
+			}
+			return
+		}
+	}
+}
+
+// buildFrame builds a fake Ethernet/IP/UDP frame for a HEP payload
+func buildFrame(ts time.Time, payload []byte, src, dst packet.Address) (packet.CaptureInfo, []byte) {
+	sip, dip := net.ParseIP(src.IP), net.ParseIP(dst.IP)
+	v6 := (sip != nil && sip.To4() == nil) || (dip != nil && dip.To4() == nil)
+	var frame []byte
+	eth := []byte{0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0x08, 0x00}
+	udp := make([]byte, 8)
+	binary.BigEndian.PutUint16(udp, src.Port)
+	binary.BigEndian.PutUint16(udp[2:], dst.Port)
+	binary.BigEndian.PutUint16(udp[4:], uint16(8+len(payload)))
+	if v6 {
+		eth[12], eth[13] = 0x86, 0xdd
+		ip := make([]byte, 40)
+		ip[0] = 0x60
+		binary.BigEndian.PutUint16(ip[4:], uint16(8+len(payload)))
+		ip[6] = packet.ProtoUDP
+		ip[7] = 128
+		copy(ip[8:24], sip.To16())
+		copy(ip[24:40], dip.To16())
+		frame = append(append(append(eth, ip...), udp...), payload...)
+	} else {
+		ip := make([]byte, 20)
+		ip[0] = 0x45
+		binary.BigEndian.PutUint16(ip[2:], uint16(20+8+len(payload)))
+		ip[8] = 128
+		ip[9] = packet.ProtoUDP
+		if sip != nil {
+			copy(ip[12:16], sip.To4())
+		}
+		if dip != nil {
+			copy(ip[16:20], dip.To4())
+		}
+		frame = append(append(append(eth, ip...), udp...), payload...)
+	}
+	return packet.CaptureInfo{Timestamp: ts, CapLen: len(frame), Len: len(frame)}, frame
+}
+
+func eepReceiveV2(b []byte) *packet.Packet {
+	if len(b) < 8 || b[0] != 2 {
+		return nil
+	}
+	family, proto := b[2], b[3]
+	var src, dst packet.Address
+	pos := 8
+	switch family {
+	case afInet:
+		if len(b) < pos+8 {
+			return nil
+		}
+		src.IP = net.IP(b[pos : pos+4]).String()
+		dst.IP = net.IP(b[pos+4 : pos+8]).String()
+		pos += 8
+	case afInet6:
+		if len(b) < pos+32 {
+			return nil
+		}
+		src.IP = net.IP(b[pos : pos+16]).String()
+		dst.IP = net.IP(b[pos+16 : pos+32]).String()
+		pos += 32
+	default:
+		return nil
+	}
+	src.Port = binary.BigEndian.Uint16(b[4:])
+	dst.Port = binary.BigEndian.Uint16(b[6:])
+	// struct hep_timehdr { u32 sec; u32 usec; u16 captid } (host order, padded to 12)
+	if len(b) < pos+12 {
+		return nil
+	}
+	sec := binary.LittleEndian.Uint32(b[pos:])
+	usec := binary.LittleEndian.Uint32(b[pos+4:])
+	pos += 12
+	payload := b[pos:]
+	ts := time.Unix(int64(sec), int64(usec)*1000)
+	hdr, frame := buildFrame(ts, payload, src, dst)
+	ver := uint8(4)
+	if family == afInet6 {
+		ver = 6
+	}
+	pkt := packet.New(ver, proto, src, dst, 0)
+	pkt.AddFrame(hdr, frame)
+	pkt.LinkType = dltEN10MB
+	pkt.Type = packet.SIPUDP
+	pkt.SetPayload(payload)
+	return pkt
+}
+
+func chunkMinLen(t int) int {
+	switch t {
+	case chunkFamily, chunkProto, chunkProtoType:
+		return hepChunkLen + 1
+	case chunkSrcPort, chunkDstPort:
+		return hepChunkLen + 2
+	case chunkTsSec, chunkTsUsec, chunkCaptID:
+		return hepChunkLen + 4
+	case chunkSrcIP4, chunkDstIP4:
+		return hepChunkLen + 4
+	case chunkSrcIP6, chunkDstIP6:
+		return hepChunkLen + 16
+	}
+	return hepChunkLen
+}
+
+// eepReceiveV3 parses a HEPv3 packet
+func eepReceiveV3(b []byte) *packet.Packet {
+	if len(b) < hepCtrlLen || len(b) > MaxCaptureLen {
+		return nil
+	}
+	if string(b[:4]) != "HEP3" {
+		return nil
+	}
+	total := int(binary.BigEndian.Uint16(b[4:]))
+	if total >= MaxCaptureLen || total > len(b) {
+		return nil
+	}
+	var (
+		family, proto uint8
+		src, dst      packet.Address
+		sec, usec     uint32
+		password      string
+		payload       []byte
+		hasPayload    bool
+	)
+	pos := hepCtrlLen
+	for pos+hepChunkLen <= total {
+		vendor := binary.BigEndian.Uint16(b[pos:])
+		typ := int(binary.BigEndian.Uint16(b[pos+2:]))
+		clen := int(binary.BigEndian.Uint16(b[pos+4:]))
+		if clen < hepChunkLen || pos+clen > total {
+			return nil
+		}
+		if vendor != 0 {
+			pos += clen
+			continue
+		}
+		if clen < chunkMinLen(typ) {
+			return nil
+		}
+		data := b[pos+hepChunkLen : pos+clen]
+		switch typ {
+		case chunkInvalid:
+			return nil
+		case chunkFamily:
+			family = data[0]
+		case chunkProto:
+			proto = data[0]
+		case chunkSrcIP4:
+			src.IP = net.IP(data[:4]).String()
+		case chunkDstIP4:
+			dst.IP = net.IP(data[:4]).String()
+		case chunkSrcIP6:
+			src.IP = net.IP(data[:16]).String()
+		case chunkDstIP6:
+			dst.IP = net.IP(data[:16]).String()
+		case chunkSrcPort:
+			src.Port = binary.BigEndian.Uint16(data)
+		case chunkDstPort:
+			dst.Port = binary.BigEndian.Uint16(data)
+		case chunkTsSec:
+			sec = binary.BigEndian.Uint32(data)
+		case chunkTsUsec:
+			usec = binary.BigEndian.Uint32(data)
+		case chunkAuthKey:
+			password = string(data)
+		case chunkPayload:
+			payload = data
+			hasPayload = true
+		}
+		pos += clen
+	}
+	if eep.srvPassword != "" && password != eep.srvPassword {
+		return nil
+	}
+	if !hasPayload {
+		payload = nil
+	}
+	ts := time.Unix(int64(sec), int64(usec)*1000)
+	hdr, frame := buildFrame(ts, payload, src, dst)
+	ver := uint8(6)
+	if family == afInet {
+		ver = 4
+	}
+	pkt := packet.New(ver, proto, src, dst, 0)
+	pkt.AddFrame(hdr, frame)
+	pkt.LinkType = dltEN10MB
+	pkt.Type = packet.SIPUDP
+	pkt.SetPayload(payload)
+	return pkt
+}
+
+func eepSendBytes(b []byte) error {
+	if eep.tcp {
+		eep.sendLock.Lock()
+		defer eep.sendLock.Unlock()
+	}
+	if eep.conn == nil {
+		return errors.New("not connected")
+	}
+	_, err := eep.conn.Write(b)
+	return err
+}
+
+func ipBytes(ip string, v6 bool) []byte {
+	p := net.ParseIP(ip)
+	if v6 {
+		if p == nil {
+			return make([]byte, 16)
+		}
+		return p.To16()
+	}
+	if p == nil || p.To4() == nil {
+		return make([]byte, 4)
+	}
+	return p.To4()
+}
+
+func eepSend(pkt *packet.Packet) {
+	if pkt.Type == packet.RTP || eep.conn == nil {
+		return
+	}
+	switch eep.version {
+	case 2:
+		_ = eepSendBytes(EncodeHEPv2(pkt, uint16(eep.captID)))
+	case 3:
+		if b := EncodeHEPv3(pkt, uint32(eep.captID), eep.password); b != nil {
+			_ = eepSendBytes(b)
+		}
+	}
+}
+
+// EncodeHEPv2 encodes a packet as HEPv2
+func EncodeHEPv2(pkt *packet.Packet, captID uint16) []byte {
+	v6 := pkt.IPVersion == 6
+	iplen := 8
+	family := byte(afInet)
+	if v6 {
+		iplen = 32
+		family = afInet6
+	}
+	b := make([]byte, 0, 8+iplen+12+len(pkt.Payload))
+	b = append(b, 2, byte(8+iplen), family, pkt.Proto)
+	b = binary.BigEndian.AppendUint16(b, pkt.Src.Port)
+	b = binary.BigEndian.AppendUint16(b, pkt.Dst.Port)
+	b = append(b, ipBytes(pkt.Src.IP, v6)...)
+	b = append(b, ipBytes(pkt.Dst.IP, v6)...)
+	t := pkt.Time()
+	b = binary.LittleEndian.AppendUint32(b, uint32(t.Unix()))
+	b = binary.LittleEndian.AppendUint32(b, uint32(t.Nanosecond()/1000))
+	b = binary.LittleEndian.AppendUint16(b, captID)
+	b = append(b, 0, 0)
+	return append(b, pkt.Payload...)
+}
+
+func appendChunk(b []byte, typ uint16, data []byte) []byte {
+	b = binary.BigEndian.AppendUint16(b, 0)
+	b = binary.BigEndian.AppendUint16(b, typ)
+	b = binary.BigEndian.AppendUint16(b, uint16(hepChunkLen+len(data)))
+	return append(b, data...)
+}
+
+// EncodeHEPv3 encodes a packet as HEPv3 (nil if too large)
+func EncodeHEPv3(pkt *packet.Packet, captID uint32, password string) []byte {
+	v6 := pkt.IPVersion == 6
+	b := make([]byte, 0, 128+len(pkt.Payload))
+	b = append(b, 'H', 'E', 'P', '3', 0, 0)
+	family := byte(afInet)
+	if v6 {
+		family = afInet6
+	}
+	be16b := func(v uint16) []byte { return binary.BigEndian.AppendUint16(nil, v) }
+	be32b := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	b = appendChunk(b, chunkFamily, []byte{family})
+	b = appendChunk(b, chunkProto, []byte{pkt.Proto})
+	if v6 {
+		b = appendChunk(b, chunkSrcIP6, ipBytes(pkt.Src.IP, true))
+		b = appendChunk(b, chunkDstIP6, ipBytes(pkt.Dst.IP, true))
+	} else {
+		b = appendChunk(b, chunkSrcIP4, ipBytes(pkt.Src.IP, false))
+		b = appendChunk(b, chunkDstIP4, ipBytes(pkt.Dst.IP, false))
+	}
+	b = appendChunk(b, chunkSrcPort, be16b(pkt.Src.Port))
+	b = appendChunk(b, chunkDstPort, be16b(pkt.Dst.Port))
+	t := pkt.Time()
+	b = appendChunk(b, chunkTsSec, be32b(uint32(t.Unix())))
+	b = appendChunk(b, chunkTsUsec, be32b(uint32(t.Nanosecond()/1000)))
+	b = appendChunk(b, chunkProtoType, []byte{1})
+	b = appendChunk(b, chunkCaptID, be32b(captID))
+	if password != "" {
+		b = appendChunk(b, chunkAuthKey, []byte(password))
+	}
+	if len(pkt.Payload)+hepChunkLen > 0xffff {
+		return nil
+	}
+	b = appendChunk(b, chunkPayload, pkt.Payload)
+	if len(b) > 0xffff {
+		return nil
+	}
+	binary.BigEndian.PutUint16(b[4:], uint16(len(b)))
+	return b
+}
+
+func parseEEPURL(url string) (proto, addr, port string, ok bool) {
+	// [proto]:host:port  (host may be [ipv6])
+	i := strings.IndexByte(url, ':')
+	if i < 0 {
+		return
+	}
+	proto = url[:i]
+	rest := url[i+1:]
+	if strings.HasPrefix(rest, "[") {
+		j := strings.Index(rest, "]:")
+		if j < 0 {
+			return
+		}
+		addr, port = rest[1:j], rest[j+2:]
+	} else {
+		j := strings.LastIndexByte(rest, ':')
+		if j <= 0 {
+			return
+		}
+		addr, port = rest[:j], rest[j+1:]
+	}
+	if addr == "" || port == "" || len(port) > 5 {
+		return
+	}
+	if proto != "tcp" {
+		proto = "udp"
+	}
+	return proto, addr, port, true
+}
+
+// EEPSetServerURL configures HEP listening from a proto:host:port URL
+func EEPSetServerURL(url string) error {
+	proto, addr, port, ok := parseEEPURL(url)
+	if !ok {
+		return errors.New("invalid url")
+	}
+	setting.SetValue(setting.EEPListen, "on")
+	setting.SetValue(setting.EEPListenProto, proto)
+	setting.SetValue(setting.EEPListenAddr, addr)
+	setting.SetValue(setting.EEPListenPort, port)
+	return nil
+}
+
+// EEPSetClientURL configures HEP sending from a proto:host:port URL
+func EEPSetClientURL(url string) error {
+	proto, addr, port, ok := parseEEPURL(url)
+	if !ok {
+		return errors.New("invalid url")
+	}
+	setting.SetValue(setting.EEPSend, "on")
+	setting.SetValue(setting.EEPSendProto, proto)
+	setting.SetValue(setting.EEPSendAddr, addr)
+	setting.SetValue(setting.EEPSendPort, port)
+	return nil
+}
