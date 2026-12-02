@@ -17,7 +17,7 @@ behaves differently on purpose.
 |------|---------------|------------|--------|
 | Command line options (`-hVdIOBcrmePlivNqDfFTRtHLEk`), match expression, BPF filter | `main.c` | `cmd/sipgrep` | done |
 | Settings, `sngreprc`/`sipgreprc` files, aliases, key bindings | `setting.c`, `option.c`, `keybinding.c` | `internal/setting`, `internal/keys` | done |
-| Live capture (libpcap), several devices, BPF | `capture.c` | `internal/capture` | done (libpcap with cgo; AF_PACKET + Go filter compiler without cgo on Linux) |
+| Live capture (libpcap), several devices, BPF | `capture.c` | `internal/capture` | done (libpcap with cgo; without cgo AF_PACKET on Linux, /dev/bpf on macOS/BSD, Go filter compiler) |
 | Offline pcap / pcapng / gzip / stdin input, several files | `capture.c` | `internal/capture` | done (pure Go) |
 | Output pcap (`-O`), SIGUSR1 reopen for log rotation | `capture.c` | `internal/capture` | done |
 | Link types: Ethernet, VLAN, Linux cooked v1/v2, loopback, raw IP, PPP, 802.11, IPoIB, NFLOG, ... | `capture.c` | `internal/capture` | done |
@@ -234,13 +234,14 @@ Features requested in sngrep issues:
 
 Known differences and limitations:
 
-- Live capture uses libpcap by default (cgo). On Linux a build with
-  `CGO_ENABLED=0` or `-tags afpacket` captures with AF_PACKET (TPACKET_V3)
-  and its own tcpdump filter compiler (`internal/pcapfilter`), which covers
+- Live capture uses libpcap by default (cgo). A build with
+  `CGO_ENABLED=0` or `-tags nolibpcap` captures with AF_PACKET (TPACKET_V3)
+  on Linux and /dev/bpf on macOS and the BSDs, with its own tcpdump filter
+  compiler (`internal/pcapfilter`), which covers
   host/net/port/portrange/proto, vlan, less/greater and packet data
   arithmetic but not gateway, broadcast, multicast, mpls, pppoe, geneve,
-  vxlan and the wlan/fddi/tr qualifiers. On other systems a `CGO_ENABLED=0`
-  binary reads capture files and HEP but can't open devices.
+  vxlan and the wlan/fddi/tr qualifiers. On Solaris and Windows a
+  `CGO_ENABLED=0` binary reads capture files and HEP but can't open devices.
   `scripts/build-static.sh` builds a minimal libpcap from source and links a
   fully static binary with live capture.
 - Box drawing uses Unicode characters, so it looks the same on every

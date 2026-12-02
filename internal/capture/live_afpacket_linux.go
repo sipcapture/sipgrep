@@ -15,12 +15,13 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build linux && (!cgo || afpacket)
+//go:build linux && (!cgo || afpacket || nolibpcap)
 
 // Live capture on Linux without libpcap and cgo: an AF_PACKET socket with
 // a TPACKET_V3 memory mapped ring, and capture filters compiled to BPF by
 // internal/pcapfilter and attached to the socket. Used when building with
-// CGO_ENABLED=0 or -tags afpacket; the default build uses libpcap.
+// CGO_ENABLED=0 or -tags nolibpcap (or afpacket); the default build uses
+// libpcap.
 
 package capture
 
