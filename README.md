@@ -37,7 +37,8 @@ Go 1.21 or later is needed.
 
 ```
 # default: static binary without cgo and libpcap; live capture with
-# AF_PACKET on Linux, /dev/bpf on macOS, FreeBSD, OpenBSD, NetBSD, DragonFly
+# AF_PACKET on Linux, /dev/bpf on macOS, FreeBSD, OpenBSD, NetBSD, DragonFly,
+# Npcap on Windows
 make                                    # or: CGO_ENABLED=0 go build -o sipgrep ./cmd/sipgrep
 
 # with libpcap, for its full filter syntax (needs cgo and libpcap headers)
@@ -56,7 +57,8 @@ so on build one system.
 | Linux | AF_PACKET live capture, static | libpcap |
 | macOS, FreeBSD, DragonFly, OpenBSD, NetBSD | /dev/bpf live capture (static except macOS and OpenBSD, which require libc) | libpcap of the system |
 | Solaris, illumos | `make` uses libpcap there; cross builds read files (`-I`) and HEP (`-L`) only | libpcap, if installed |
-| Windows | `make` uses libpcap (Npcap SDK and a C compiler, not tested); cross builds read files and HEP only | same |
+| Windows amd64, 386 | live capture with [Npcap](https://npcap.com), loaded at run time: no cgo and no Npcap SDK to build; without Npcap installed, files and HEP only | not needed |
+| Windows arm64 | files and HEP only | — |
 
 ### Capture without libpcap
 
@@ -88,6 +90,26 @@ Not supported, use the libpcap build for them: `gateway`, `broadcast`,
 `inbound`/`outbound`, the `wlan`, `fddi`, `tr`, `atalk`, `decnet`, `iso`,
 `llc`, `netbeui` qualifiers, and filters on link types other than
 Ethernet, Linux cooked and raw IP.
+
+### Windows
+
+`sipgrep-windows-amd64.exe` (and `-386.exe`) captures live through
+[Npcap](https://npcap.com), which is not part of sipgrep: install it
+yourself from npcap.com (the free edition allows up to 5 systems; its
+licence does not let us ship it with sipgrep). The binary loads
+`wpcap.dll` from `System32\Npcap` when it starts; without Npcap it still
+reads capture files (`-I`) and HEP (`-L`), and `sipgrep -V` tells whether
+Npcap was found. Run it as Administrator if Npcap was installed with
+"Restrict Npcap driver's access to Administrators only".
+
+Npcap has no `any` device: `-d any` (the default) opens every adapter
+that is connected and has an address, plus the Npcap loopback adapter, and
+merges them as on macOS. A device can be given as Npcap names it
+(`\Device\NPF_{GUID}`), by its Windows name (`-d Ethernet`, `-d Wi-Fi`),
+its description, one of its IP addresses, its number in the list, or
+`-d loopback`; an unknown name prints the list of devices. Live capture on
+Windows is tested in CI only up to the point where Npcap would be needed,
+since Npcap can't be installed there unattended.
 
 ### Static binary with libpcap
 

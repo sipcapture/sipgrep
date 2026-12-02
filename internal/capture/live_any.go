@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build (darwin || freebsd || openbsd || netbsd || dragonfly) && !libpcap
+//go:build ((darwin || freebsd || openbsd || netbsd || dragonfly) && !libpcap) || (windows && (amd64 || 386))
 
 package capture
 
@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"sync"
 	"time"
@@ -32,12 +31,13 @@ import (
 )
 
 // anyHandle captures on every interface that is up, as the Linux "any"
-// device: one /dev/bpf device per interface, with the packets turned into
-// Linux cooked (DLT_LINUX_SLL) frames so they share one link type. VLAN
-// tags are left out, as on Linux, so the copies of a packet seen on a
-// VLAN interface and its parent are dropped as duplicates.
+// device: one capture handle per interface (/dev/bpf on macOS and the
+// BSDs, Npcap on Windows), with the packets turned into Linux cooked
+// (DLT_LINUX_SLL) frames so they share one link type. VLAN tags are left
+// out, as on Linux, so the copies of a packet seen on a VLAN interface and
+// its parent are dropped as duplicates.
 type anyHandle struct {
-	subs  []*bpfHandle
+	subs  []liveHandle
 	links []int
 	ch    chan anyPacket
 	done  chan struct{}
@@ -49,18 +49,14 @@ type anyPacket struct {
 	ci   gopacket.CaptureInfo
 }
 
-func openAny(bufferMB int) (liveHandle, int, error) {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return nil, 0, fmt.Errorf("Couldn't open device any: %v", err)
-	}
+// openAnyOf opens every device of names with open and merges them. The
+// devices that fail to open or have a link type we can't handle are left
+// out; it fails only when none is left.
+func openAnyOf(names []string, open func(dev string) (liveHandle, int, error)) (liveHandle, int, error) {
 	h := &anyHandle{ch: make(chan anyPacket, 1024), done: make(chan struct{})}
 	var firstErr error
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 {
-			continue
-		}
-		sub, link, err := openOne(iface.Name, bufferMB)
+	for _, name := range names {
+		sub, link, err := open(name)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -83,7 +79,7 @@ func openAny(bufferMB int) (liveHandle, int, error) {
 	var wg sync.WaitGroup
 	for i := range h.subs {
 		wg.Add(1)
-		go func(sub *bpfHandle, link int) {
+		go func(sub liveHandle, link int) {
 			defer wg.Done()
 			h.read(sub, link)
 		}(h.subs[i], h.links[i])
@@ -97,7 +93,7 @@ func openAny(bufferMB int) (liveHandle, int, error) {
 
 // read passes the packets of one interface on, until it is closed or
 // fails (an interface that goes away)
-func (h *anyHandle) read(sub *bpfHandle, link int) {
+func (h *anyHandle) read(sub liveHandle, link int) {
 	for {
 		data, ci, err := sub.ReadPacketData()
 		if isTimeout(err) {
