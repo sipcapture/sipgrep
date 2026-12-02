@@ -62,6 +62,16 @@ addresses and numbers in filters.
 The CI builds static binaries for linux amd64 and arm64 on every push and
 attaches them to releases for `v3.*` tags.
 
+### deb and rpm packages
+
+`scripts/build-packages.sh <binary> <amd64|arm64> [outdir]` wraps a binary
+into `.deb` and `.rpm` packages (needs `dpkg-deb` and `rpmbuild`). They install
+`/usr/bin/sipgrep` and `/etc/sipgreprc` and have no runtime dependencies,
+since the binary is static. The CI builds them from the static binaries for
+amd64 and arm64 on every push to `3.0` (snapshot versions such as
+`3.0.0-0.git20261202220141.9b6eeac`, artifacts `sipgrep-packages-<arch>`), and
+for a `v3.x.y` tag builds `3.x.y-1` and attaches them to the release.
+
 Run the tests with `go test ./...`.
 
 ## Usage
