@@ -141,6 +141,10 @@ const (
 	EEPListenPass
 	EEPListenUUID
 	CaptureKeylog
+	CLHeaders
+	SIPMaxTransactions
+	RTPParse
+	RTPPortMatch
 	Count
 )
 
@@ -221,6 +225,10 @@ var settings = []Setting{
 	{EEPListenPass, "eep.listen.pass", FmtString, "", nil},
 	{EEPListenUUID, "eep.listen.uuid", FmtEnum, Off, enumOnOff},
 	{CaptureKeylog, "capture.keylog", FmtString, "", nil},
+	{CLHeaders, "cl.headers", FmtString, "", nil},
+	{SIPMaxTransactions, "sip.maxtransactions", FmtNumber, "0", nil},
+	{RTPParse, "rtp.parse", FmtEnum, On, enumOnOff},
+	{RTPPortMatch, "rtp.portmatch", FmtEnum, Off, enumOnOff},
 }
 
 // ByID returns the setting with the given id (nil if not found)

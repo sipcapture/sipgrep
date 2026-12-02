@@ -72,6 +72,7 @@ func usage() {
 		"    -k --keyfile\t RSA private keyfile to decrypt captured packets\n"+
 		"    --keylog\t\t TLS key log file (SSLKEYLOGFILE format) to decrypt TLS 1.0-1.3,\n"+
 		"            \t\t including (EC)DHE key exchange\n"+
+		"    --no-rtp\t\t Don't parse RTP/RTCP packets (less CPU, no media in call flow)\n"+
 		"\n", version.Package)
 }
 
@@ -103,10 +104,14 @@ var longOpts = []getopt.LongOption{
 	{"esp", false, 'P'}, {"eep-listen", true, 'L'}, {"eep-send", true, 'H'},
 	{"eep-parse", false, 'E'}, {"quiet", false, 'q'},
 	{"keylog", true, optKeylog},
+	{"no-rtp", false, optNoRTP},
 }
 
-// optKeylog is the id of --keylog, which has no short option
-const optKeylog = 0x10000
+// Ids of the long options without a short option
+const (
+	optKeylog = 0x10000
+	optNoRTP  = 0x10001
+)
 
 const shortOpts = "hVd:I:O:B:pqtW:k:crme:l:ivNqDL:H:ERf:FT:tP"
 
@@ -235,7 +240,12 @@ func run(args []string) int {
 			setting.SetValue(setting.CaptureEEP, setting.On)
 		case optKeylog:
 			keylog = o.Arg
+		case optNoRTP:
+			setting.SetValue(setting.RTPParse, setting.Off)
 		}
+	}
+	if rtpCapture && setting.Disabled(setting.RTPParse) {
+		fmt.Fprintln(os.Stderr, "RTP parsing is disabled (--no-rtp or rtp.parse off): RTP packets will not be stored.")
 	}
 
 	// Stop capture on SIGTERM/SIGINT/SIGQUIT in no-interface mode

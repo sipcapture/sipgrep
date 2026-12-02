@@ -61,6 +61,7 @@ sipgrep -L udp:0.0.0.0:9060              # receive HEP/EEP packets
 sipgrep -d eth0 -H udp:10.0.0.1:9060     # send captured packets as HEP
 sipgrep -N -q -I in.pcap -T out.txt      # no interface, text dump
 sipgrep -m                               # RTP media inspector (F6)
+sipgrep --no-rtp -d eth0                 # SIP only, don't parse RTP
 ```
 
 `sipgrep -h` lists all options. They are the same as sngrep's.
