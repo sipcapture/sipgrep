@@ -22,6 +22,7 @@ package ui
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strings"
 
@@ -508,10 +509,25 @@ func (u *saveUI) saveToFile() int {
 			return 1
 		}
 	}
+	saved := fmt.Sprintf("Successfully saved %d dialogs to %s", len(calls), savefile)
 	if u.savemode == saveMessage {
-		dialogRun("Successfully saved selected SIP message to %s", savefile)
-	} else {
-		dialogRun("Successfully saved %d dialogs to %s", len(calls), savefile)
+		saved = fmt.Sprintf("Successfully saved selected SIP message to %s", savefile)
 	}
+	if cmd := capture.UploadCommand(); cmd != "" {
+		progress := dialogProgressRun("Uploading %s...", savefile)
+		out, err := capture.UploadFile(cmd, fullfile)
+		progress.destroy()
+		if err != nil {
+			dialogRun("%s, but %s", saved, err)
+			return 1
+		}
+		if out != "" {
+			dialogRun("%s and uploaded: %s", saved, out)
+		} else {
+			dialogRun("%s and uploaded it", saved)
+		}
+		return 0
+	}
+	dialogRun("%s", saved)
 	return 0
 }

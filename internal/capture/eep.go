@@ -21,6 +21,7 @@
 package capture
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -365,10 +366,9 @@ func eepReceiveV2(b []byte) *packet.Packet {
 		ver = 6
 	}
 	pkt := packet.New(ver, proto, src, dst, 0)
-	pkt.AddFrame(hdr, frame)
 	pkt.LinkType = dltEN10MB
 	pkt.Type = packet.SIPUDP
-	pkt.SetPayload(payload)
+	setHEPPayload(pkt, hdr, frame, payload)
 	return pkt
 }
 
@@ -468,11 +468,21 @@ func eepReceiveV3(b []byte) *packet.Packet {
 		ver = 4
 	}
 	pkt := packet.New(ver, proto, src, dst, 0)
-	pkt.AddFrame(hdr, frame)
 	pkt.LinkType = dltEN10MB
 	pkt.Type = packet.SIPUDP
-	pkt.SetPayload(payload)
+	setHEPPayload(pkt, hdr, frame, payload)
 	return pkt
+}
+
+// setHEPPayload adds the frame built for a HEP packet and sets the payload
+// as the end of the packet's copy of it, so it is stored once
+func setHEPPayload(pkt *packet.Packet, hdr packet.CaptureInfo, frame, payload []byte) {
+	f := pkt.AddFrame(hdr, frame)
+	if n := len(f.Data) - len(payload); n >= 0 && bytes.Equal(f.Data[n:], payload) {
+		pkt.SetPayload(f.Data[n:])
+		return
+	}
+	pkt.SetPayload(payload)
 }
 
 func eepSendBytes(b []byte) error {

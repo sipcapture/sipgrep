@@ -183,6 +183,8 @@ type Stream struct {
 	// UDPTL is true for T.38 fax streams (m=image udptl): their packets are
 	// not RTP so no RTP statistics are computed
 	UDPTL bool
+	// srtp is the SRTP decryption state (SDES keys)
+	srtp *srtpState
 }
 
 // Label returns the protocol name of the stream to display (RTP, RTCP, T38)
@@ -192,8 +194,12 @@ func (s *Stream) Label() string {
 		return ""
 	case s.UDPTL:
 		return "T38"
+	case s.Type == packet.RTCP && s.Media.Secure():
+		return "SRTCP"
 	case s.Type == packet.RTCP:
 		return "RTCP"
+	case s.Media.Secure():
+		return "SRTP"
 	}
 	return "RTP"
 }
@@ -703,6 +709,7 @@ func (l *CallList) checkRTP(pkt *packet.Packet) *Stream {
 			}
 		}
 	}
+	stream.decrypt(pkt)
 	if stream.TelephoneEvent {
 		stream.addEvent(pkt)
 	}
@@ -716,6 +723,12 @@ func (l *CallList) checkRTCP(pkt *packet.Packet) *Stream {
 	stream := l.findRTCPStream(src, dst)
 	if stream == nil {
 		return nil
+	}
+	if stream.decrypt(pkt) {
+		payload = pkt.Payload
+	} else if stream.Media.Secure() {
+		// encrypted reports can't be read: only count the packet
+		payload = nil
 	}
 	for len(payload) > 0 {
 		if len(payload) < RTCPHdrLength {
