@@ -20,7 +20,11 @@
 
 package sip
 
-import "github.com/sipcapture/sipgrep/internal/packet"
+import (
+	"strings"
+
+	"github.com/sipcapture/sipgrep/internal/packet"
+)
 
 // MediaTypeLen is the max length of a SDP media type
 const MediaTypeLen = 15
@@ -35,10 +39,18 @@ type MediaFormat struct {
 type Media struct {
 	Address packet.Address
 	Type    string
+	// Proto is the media transport protocol (RTP/AVP, udptl...)
+	Proto   string
 	FmtCode uint32
+	// FmtName is the format of media that does not use RTP payload types
+	// (t38 for m=image udptl)
+	FmtName string
 	Formats []MediaFormat
 	Msg     *Msg
 }
+
+// IsUDPTL returns true for T.38 fax media sent over UDPTL (m=image)
+func (m *Media) IsUDPTL() bool { return m != nil && strings.EqualFold(m.Proto, "udptl") }
 
 // NewMedia creates a new SDP media for the given message
 func NewMedia(msg *Msg) *Media {
@@ -65,6 +77,9 @@ func (m *Media) Format(code uint32) string {
 
 // PreferedFormat returns the format name of the preferred payload
 func (m *Media) PreferedFormat() string {
+	if m.FmtName != "" {
+		return m.FmtName
+	}
 	if f := RTPStandardFormat(m.FmtCode); f != "" {
 		return f
 	}

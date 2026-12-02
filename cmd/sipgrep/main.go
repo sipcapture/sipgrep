@@ -70,6 +70,7 @@ func usage() {
 		"    -L --eep-listen\t Listen for encapsulated packets (udp:X.X.X.X:XXXX or tcp:X.X.X.X:XXXX)\n"+
 		"    -E --eep-parse\t Enable EEP parsing in captured packets\n"+
 		"    -k --keyfile\t RSA private keyfile to decrypt captured packets\n"+
+		"       --no-rtp\t\t Don't parse RTP/RTCP packets (less CPU, no media in call flow)\n"+
 		"\n", version.Package)
 }
 
@@ -100,7 +101,13 @@ var longOpts = []getopt.LongOption{
 	{"no-config", false, 'F'}, {"text", true, 'T'}, {"telephone-event", false, 't'},
 	{"esp", false, 'P'}, {"eep-listen", true, 'L'}, {"eep-send", true, 'H'},
 	{"eep-parse", false, 'E'}, {"quiet", false, 'q'},
+	{"no-rtp", false, optNoRTP},
 }
+
+// Long only options
+const (
+	optNoRTP rune = 0x100 + iota
+)
 
 const shortOpts = "hVd:I:O:B:pqtW:k:crme:l:ivNqDL:H:ERf:FT:tP"
 
@@ -226,7 +233,12 @@ func run(args []string) int {
 			}
 		case 'E':
 			setting.SetValue(setting.CaptureEEP, setting.On)
+		case optNoRTP:
+			setting.SetValue(setting.RTPParse, setting.Off)
 		}
+	}
+	if rtpCapture && setting.Disabled(setting.RTPParse) {
+		fmt.Fprintln(os.Stderr, "RTP parsing is disabled (--no-rtp or rtp.parse off): RTP packets will not be stored.")
 	}
 
 	// Stop capture on SIGTERM/SIGINT/SIGQUIT in no-interface mode
