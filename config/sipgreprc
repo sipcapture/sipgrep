@@ -33,6 +33,12 @@
 ## Set default dump file
 # set capture.outfile /tmp/last_capture.pcap
 
+## Rotate the dump file when it reaches this size (K, M or G, default unit M):
+## out.pcap is renamed out.1.pcap and a new out.pcap is started
+# set capture.outsize 100M
+## Number of rotated dump files kept (0 = all)
+# set capture.outfiles 10
+
 ## Set size of pcap capture buffer in MB (default: 2)
 # set capture.buffer 2
 
