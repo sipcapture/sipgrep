@@ -21,6 +21,7 @@
 package sip
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"regexp"
@@ -34,7 +35,7 @@ import (
 
 // Limits
 const (
-	MaxSIPPayload         = 10240
+	MaxSIPPayload         = 65536
 	MaxCallIDSize         = 1024
 	MaxXCallIDSize        = 1024
 	CallActiveGraceSecs   = 60
@@ -86,7 +87,7 @@ type CallList struct {
 var calls = &CallList{callids: map[string]*Call{}}
 
 func xcallidRegex(hdr string) (*regexp.Regexp, error) {
-	return regexp.Compile(`(?im)^(` + hdr + `): *([^ \n]+) *\r$`)
+	return regexp.Compile(`(?im)^(` + hdr + `)[ \t]*:[ \t]*([^ \n]+) *\r$`)
 }
 
 // Init initializes the call storage
@@ -104,7 +105,7 @@ func Init(limit int, onlyCalls, noIncomplete bool) {
 		calls.sort = Sort{AttrCallIndex, true}
 	}
 	calls.regMethod = regexp.MustCompile(`(?is)^([A-Z]+) [A-Z]+:.* SIP/2\.0 *\r`)
-	calls.regCallID = regexp.MustCompile(`(?im)^(Call-ID|i): *([^ \n]+) *\r$`)
+	calls.regCallID = regexp.MustCompile(`(?im)^(Call-ID|i)[ \t]*:[ \t]*([^ \n]+) *\r$`)
 	hdr := setting.Value(setting.SIPHeaderXCID)
 	if len(hdr)+22 >= AttrMaxLen {
 		fmt.Fprintf(os.Stderr, "%s setting too long, using default.\n", setting.Name(setting.SIPHeaderXCID))
@@ -117,12 +118,12 @@ func Init(limit int, onlyCalls, noIncomplete bool) {
 		calls.regXCallID, _ = xcallidRegex("X-Call-ID|X-CID")
 	}
 	calls.regResponse = regexp.MustCompile(`(?is)^SIP/2\.0 *(([0-9]{3}) [^\r]*) *\r`)
-	calls.regCSeq = regexp.MustCompile(`(?im)^CSeq: *([0-9]{1,10}) [^\n]+\r$`)
-	calls.regFrom = regexp.MustCompile(`(?im)^(From|f): *[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
-	calls.regTo = regexp.MustCompile(`(?im)^(To|t): *[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
-	calls.regContact = regexp.MustCompile(`(?im)^(Contact|m): *[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
+	calls.regCSeq = regexp.MustCompile(`(?im)^CSeq[ \t]*:[ \t]*([0-9]{1,10}) [^\n]+\r$`)
+	calls.regFrom = regexp.MustCompile(`(?im)^(From|f)[ \t]*:[ \t]*[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
+	calls.regTo = regexp.MustCompile(`(?im)^(To|t)[ \t]*:[ \t]*[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
+	calls.regContact = regexp.MustCompile(`(?im)^(Contact|m)[ \t]*:[ \t]*[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
 	calls.regValid = regexp.MustCompile(`(?i)^([A-Z]+ [A-Z]+:|SIP/2\.0 [0-9]{3})`)
-	calls.regCL = regexp.MustCompile(`(?im)^(Content-Length|l): *([0-9]+) *\r$`)
+	calls.regCL = regexp.MustCompile(`(?im)^(Content-Length|l)[ \t]*:[ \t]*([0-9]+) *\r$`)
 	calls.regReason = regexp.MustCompile(`(?i)Reason: *[^\r\n]*;text="([^\r\n]+)"`)
 	calls.regWarning = regexp.MustCompile(`(?i)Warning: *([0-9]*)`)
 }
@@ -169,6 +170,53 @@ func GetXCallID(payload string) string {
 	return v
 }
 
+// GetXCallIDs returns the values of all the X-Call-ID headers of a payload
+func GetXCallIDs(payload string) []string {
+	var ids []string
+	for _, m := range calls.regXCallID.FindAllStringSubmatch(payload, -1) {
+		v := m[2]
+		if len(v) > MaxXCallIDSize-1 {
+			v = v[:MaxXCallIDSize-1]
+		}
+		dup := false
+		for _, id := range ids {
+			dup = dup || id == v
+		}
+		if v != "" && !dup {
+			ids = append(ids, v)
+		}
+	}
+	return ids
+}
+
+// normalizeLineEnds rewrites the headers of a SIP message that uses bare
+// LF line endings (not RFC compliant, but sent by some devices) with CRLF,
+// so it can be parsed. The body is kept as is, so Content-Length stays
+// valid.
+func normalizeLineEnds(pkt *packet.Packet) {
+	p := pkt.Payload
+	nl := bytes.IndexByte(p, '\n')
+	if nl <= 0 || p[nl-1] == '\r' || bytes.IndexByte(p[:nl], 0) >= 0 {
+		return
+	}
+	if !calls.regValid.Match(p[:nl]) {
+		return
+	}
+	end := bytes.Index(p, []byte("\n\n"))
+	if end < 0 {
+		end = len(p)
+	} else {
+		end += 2
+	}
+	if bytes.IndexByte(p[:end], '\r') >= 0 {
+		return
+	}
+	out := make([]byte, 0, len(p)+bytes.Count(p[:end], []byte("\n")))
+	out = append(out, bytes.ReplaceAll(p[:end], []byte("\n"), []byte("\r\n"))...)
+	out = append(out, p[end:]...)
+	pkt.Payload = out
+}
+
 // cstr returns the payload up to the first NUL byte (C string semantics)
 func cstr(b []byte) string {
 	for i, c := range b {
@@ -183,8 +231,9 @@ func cstr(b []byte) string {
 // For multiple SIP messages in the same payload, the packet payload is
 // truncated to the first message.
 func ValidatePacket(pkt *packet.Packet) int {
+	normalizeLineEnds(pkt)
 	plen := len(pkt.Payload)
-	if plen == 0 || plen > MaxSIPPayload {
+	if plen == 0 {
 		return ValidateNotSIP
 	}
 	payload := cstr(pkt.Payload)
@@ -193,6 +242,9 @@ func ValidatePacket(pkt *packet.Packet) int {
 	}
 	cl, ok := submatch(calls.regCL, payload, 2)
 	if !ok {
+		if plen > MaxSIPPayload {
+			return ValidateNotSIP
+		}
 		return ValidatePartialSIP
 	}
 	if len(cl) > maxContentLengthDigit {
@@ -201,10 +253,18 @@ func ValidatePacket(pkt *packet.Packet) int {
 	contentLen, _ := strconv.Atoi(cl)
 	sep := strings.Index(payload, "\r\n\r\n")
 	if sep < 0 {
+		if plen > MaxSIPPayload {
+			return ValidateNotSIP
+		}
 		return ValidatePartialSIP
 	}
 	bodyStart := sep + 4
 	bodyLen := len(payload) - bodyStart
+	// The size limit applies to each SIP message, not to the whole
+	// segment that may hold many of them
+	if bodyStart+contentLen > MaxSIPPayload {
+		return ValidateNotSIP
+	}
 	if contentLen > bodyLen {
 		return ValidatePartialSIP
 	}
@@ -229,6 +289,7 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 	if len(pkt.Payload) > MaxSIPPayload {
 		return nil
 	}
+	normalizeLineEnds(pkt)
 	payload := cstr(pkt.Payload)
 	callid := GetCallID(payload)
 	if callid == "" {
@@ -250,11 +311,16 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 		if l.ignoreIncomp && msg.ReqResp > MethodMessage && msg.ReqResp != MethodUnknown {
 			return nil
 		}
-		xcallid := GetXCallID(payload)
+		xcallids := GetXCallIDs(payload)
+		xcallid := ""
+		if len(xcallids) > 0 {
+			xcallid = xcallids[0]
+		}
 		if l.limit == len(l.list) {
 			l.rotate()
 		}
 		call = NewCall(callid, xcallid)
+		call.XCallIDs = xcallids
 		l.callids[callid] = call
 		l.lastIndex++
 		call.Index = l.lastIndex
@@ -263,8 +329,8 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 	msg.Packet = pkt
 	if len(call.Msgs) == 0 {
 		parseMsgPayload(msg, payload)
-		if call.XCallID != "" {
-			if parent := l.callids[call.XCallID]; parent != nil {
+		for _, xcallid := range call.XCallIDs {
+			if parent := l.callids[xcallid]; parent != nil && parent != call {
 				parent.AddXCall(call)
 			}
 		}
