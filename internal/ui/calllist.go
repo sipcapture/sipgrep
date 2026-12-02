@@ -458,16 +458,12 @@ loop:
 			}
 			if action == keys.ActionShowFlowEx {
 				call := u.dcalls[u.curCall]
-				if call.XCallID != "" {
-					if xcall := sip.FindByCallID(call.XCallID); xcall != nil {
-						group.Del(call)
-						group.Add(xcall)
-						group.AddCalls(xcall.XCalls)
-						group.CallID = xcall.CallID
+				if related, root, ok := sip.RelatedCalls(call); ok {
+					group.Del(call)
+					for _, c := range related {
+						group.Add(c)
 					}
-				} else {
-					group.AddCalls(call.XCalls)
-					group.CallID = call.CallID
+					group.CallID = root.CallID
 				}
 			}
 			if action == keys.ActionShowRaw {
