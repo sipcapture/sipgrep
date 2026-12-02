@@ -129,6 +129,9 @@ type Packet struct {
 	Frames    []*Frame
 	// LinkType of the frames data (pcap DLT)
 	LinkType int
+	// Decrypted is true when Payload is the decrypted SRTP/SRTCP packet
+	// carried by the frames
+	Decrypted bool
 }
 
 // New creates a new packet

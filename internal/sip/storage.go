@@ -583,6 +583,10 @@ func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
 				rest = rest[:29]
 			}
 			media.AddFormat(uint32(code), rest)
+		case strings.HasPrefix(line, "a=crypto:") && media != nil:
+			if c := parseCrypto(line[9:]); c != nil {
+				media.Crypto = append(media.Crypto, c)
+			}
 		case strings.HasPrefix(line, "a=rtcp:") && rtcpStream != nil:
 			if p, ok := scanUint(line[7:]); ok {
 				rtcpStream.Dst.Port = uint16(p)
