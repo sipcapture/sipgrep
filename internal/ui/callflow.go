@@ -968,16 +968,12 @@ func (u *callFlowUI) handleKey(key int) int {
 			u.win.Erase()
 			if u.group.Count() == 1 {
 				call := u.group.Calls[0]
-				if call.XCallID != "" {
-					if xcall := sip.FindByCallID(call.XCallID); xcall != nil {
-						u.group.Del(call)
-						u.group.Add(xcall)
-						u.group.AddCalls(xcall.XCalls)
-						u.group.CallID = xcall.CallID
+				if related, root, ok := sip.RelatedCalls(call); ok {
+					u.group.Del(call)
+					for _, c := range related {
+						u.group.Add(c)
 					}
-				} else {
-					u.group.AddCalls(call.XCalls)
-					u.group.CallID = call.CallID
+					u.group.CallID = root.CallID
 				}
 			} else if u.group.Count() > 0 {
 				call := u.group.Calls[0]

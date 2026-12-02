@@ -47,6 +47,9 @@ type Call struct {
 	CallID string
 	// XCallID is the X-Call-ID header value of the first message
 	XCallID string
+	// XCallIDs are the values of all the X-Call-ID headers of the first
+	// message (a call can be related to several others)
+	XCallIDs []string
 	// filtered: -1 not evaluated, 0 displayed, 1 filtered out
 	filtered int8
 	// State of the call (only for INVITE dialogs)
@@ -324,6 +327,45 @@ func AttrCompare(one, two *Call, id AttrID) int {
 		return -1
 	}
 	return strings.Compare(a, b)
+}
+
+// RelatedCalls returns the calls shown in the extended call flow of c and
+// the call whose Call-ID names the group. A call with X-Call-ID headers
+// shows each referenced call and the calls related to them; otherwise the
+// call and the calls that reference it. ok is false when none of the
+// referenced calls has been captured.
+func RelatedCalls(c *Call) (calls []*Call, root *Call, ok bool) {
+	add := func(x *Call) {
+		for _, y := range calls {
+			if x == y {
+				return
+			}
+		}
+		calls = append(calls, x)
+	}
+	if len(c.XCallIDs) == 0 && c.XCallID == "" {
+		add(c)
+		for _, x := range c.XCalls {
+			add(x)
+		}
+		return calls, c, true
+	}
+	ids := c.XCallIDs
+	if len(ids) == 0 {
+		ids = []string{c.XCallID}
+	}
+	for _, id := range ids {
+		if parent := FindByCallID(id); parent != nil {
+			if root == nil {
+				root = parent
+			}
+			add(parent)
+			for _, x := range parent.XCalls {
+				add(x)
+			}
+		}
+	}
+	return calls, root, root != nil
 }
 
 // AddXCall links a call related by X-Call-ID
