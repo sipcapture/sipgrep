@@ -96,6 +96,7 @@ const (
 	CaptureESP
 	CaptureStorage
 	CaptureRotate
+	CaptureDedup
 	SIPNoIncomplete
 	SIPHeaderXCID
 	SIPCalls
@@ -174,6 +175,7 @@ var settings = []Setting{
 	{CaptureESP, "capture.esp", FmtEnum, Off, enumOnOff},
 	{CaptureStorage, "capture.storage", FmtEnum, "memory", enumStorage},
 	{CaptureRotate, "capture.rotate", FmtEnum, Off, enumOnOff},
+	{CaptureDedup, "capture.dedup", FmtEnum, On, enumOnOff},
 	{SIPNoIncomplete, "sip.noincomplete", FmtEnum, On, enumOnOff},
 	{SIPHeaderXCID, "sip.xcid", FmtString, "X-Call-ID|X-CID", nil},
 	{SIPCalls, "sip.calls", FmtEnum, Off, enumOnOff},
