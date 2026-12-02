@@ -48,7 +48,7 @@ func TestUploadFile(t *testing.T) {
 	if b, _ := os.ReadFile(dest); string(b) != "data" {
 		t.Errorf("uploaded %q", b)
 	}
-	if _, err := UploadFile("echo denied >&2; exit 3", file); err == nil || !strings.Contains(err.Error(), "denied") {
+	if _, err := UploadFile("echo denied >&2; exit 3 #", file); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Errorf("failing command: %v", err)
 	}
 	old := UploadTimeout
