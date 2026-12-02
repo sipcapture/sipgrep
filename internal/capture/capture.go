@@ -240,14 +240,23 @@ func Offline(infile string) error {
 	return nil
 }
 
-func readLoop(s *Source) {
+// frame is a packet read from a source with its link layer type
+type frame struct {
+	data         []byte
+	ci           gopacket.CaptureInfo
+	link, linkHL int
+}
+
+// readFrame returns the next packet of the source that passes its BPF
+// filter. Returns false at the end of the source or when it is closed.
+func (s *Source) readFrame() (frame, bool) {
 	for {
 		data, ci, err := s.reader.ReadPacketData()
 		if err != nil {
 			if isTimeout(err) {
 				select {
 				case <-s.done:
-					return
+					return frame{}, false
 				default:
 				}
 				continue
@@ -255,11 +264,11 @@ func readLoop(s *Source) {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 				s.lastErr = err.Error()
 			}
-			return
+			return frame{}, false
 		}
 		select {
 		case <-s.done:
-			return
+			return frame{}, false
 		default:
 		}
 		if s.bpf != nil && !s.bpf.Matches(ci, data) {
@@ -274,21 +283,90 @@ func readLoop(s *Source) {
 				}
 			}
 		}
-		hdr := packet.CaptureInfo{Timestamp: ci.Timestamp, CapLen: ci.CaptureLength, Len: ci.Length}
-		s.parsePacket(hdr, data, link, linkHL)
+		return frame{data: data, ci: ci, link: link, linkHL: linkHL}, true
 	}
 }
 
-// LaunchThreads starts reading from all sources
+func (s *Source) parseFrame(f frame) {
+	hdr := packet.CaptureInfo{Timestamp: f.ci.Timestamp, CapLen: f.ci.CaptureLength, Len: f.ci.Length}
+	s.parsePacket(hdr, f.data, f.link, f.linkHL)
+}
+
+func readLoop(s *Source) {
+	for {
+		f, ok := s.readFrame()
+		if !ok {
+			return
+		}
+		s.parseFrame(f)
+	}
+}
+
+// mergeLoop reads several capture files in one goroutine, always parsing
+// the oldest pending packet first, so their packets are processed in time
+// order (reading them in parallel mixes and loses messages of a dialog
+// split between files)
+func mergeLoop(srcs []*Source) {
+	heads := make([]*frame, len(srcs))
+	next := func(i int) {
+		if f, ok := srcs[i].readFrame(); ok {
+			heads[i] = &f
+		} else {
+			heads[i] = nil
+			srcs[i].running.Store(false)
+		}
+	}
+	for i := range srcs {
+		next(i)
+	}
+	for {
+		cur := -1
+		for i, h := range heads {
+			if h != nil && (cur < 0 || h.ci.Timestamp.Before(heads[cur].ci.Timestamp)) {
+				cur = i
+			}
+		}
+		if cur < 0 {
+			return
+		}
+		srcs[cur].parseFrame(*heads[cur])
+		next(cur)
+	}
+}
+
+// LaunchThreads starts reading from all sources. Capture files are read
+// together in time order; devices and HEP sockets get a goroutine each.
 func LaunchThreads() error {
 	sourcesLock.Lock()
 	defer sourcesLock.Unlock()
+	var files []*Source
 	for _, s := range cfg.sources {
+		if s.infile != "" && s.reader != nil {
+			files = append(files, s)
+		}
+	}
+	for _, s := range cfg.sources {
+		if len(files) > 1 && s.infile != "" && s.reader != nil {
+			continue
+		}
 		s.running.Store(true)
 		go func(s *Source) {
 			defer s.running.Store(false)
 			s.run(s)
 		}(s)
+	}
+	if len(files) > 1 {
+		for _, s := range files {
+			s.running.Store(true)
+		}
+		go func() {
+			defer func() {
+				for _, s := range files {
+					s.running.Store(false)
+				}
+			}()
+			mergeLoop(files)
+		}()
 	}
 	return nil
 }
@@ -888,12 +966,19 @@ func SetBPFFilter(filter string) error {
 			continue
 		}
 		if s.live != nil {
-			if err := s.live.SetBPFFilter(filter); err != nil {
+			err := s.live.SetBPFFilter(withFragments(filter))
+			if err != nil {
+				err = s.live.SetBPFFilter(filter)
+			}
+			if err != nil {
 				return err
 			}
 			continue
 		}
-		m, err := compileBPF(s.link, filter)
+		m, err := compileBPF(s.link, withFragments(filter))
+		if err != nil {
+			m, err = compileBPF(s.link, filter)
+		}
 		if err != nil {
 			return err
 		}
@@ -901,6 +986,16 @@ func SetBPFFilter(filter string) error {
 	}
 	cfg.filter = filter
 	return nil
+}
+
+// withFragments extends a BPF filter so it also accepts the IPv4 and IPv6
+// fragments after the first one. They have no transport header, so a
+// filter like "port 5060" drops them and the message can't be reassembled.
+func withFragments(filter string) string {
+	if strings.TrimSpace(filter) == "" {
+		return filter
+	}
+	return "(" + filter + ") or (ip[6:2] & 0x1fff != 0) or (ip6[6] = 44)"
 }
 
 // BPFFilter returns the current BPF filter
