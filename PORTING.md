@@ -84,7 +84,8 @@ Bug fixes and improvements:
   and encrypt-then-mac (RFC 7366) are supported. TLS 1.3 and (EC)DHE key
   exchanges can't be decrypted with a private key, but can with a key log
   (`--keylog file` or `capture.keylog` in the configuration, NSS
-  SSLKEYLOGFILE format, read again as the application appends to it; key
+  SSLKEYLOGFILE format, read again as the application appends to it, and
+  it may not exist yet when sipgrep starts; key
   logs embedded in pcapng files are used too). Resumed sessions (session ID
   and session ticket) reuse the keys of the connection that created them,
   TLS records split across TCP segments are joined, and connections whose
@@ -130,7 +131,9 @@ Bug fixes and improvements:
 - **Live capture**: the `any` device (the default) is opened without
   promiscuous mode; libpcap only warns that `any` can't be promiscuous,
   but gopacket fails on any warning. `-B` values of 2048 MB and more are
-  capped instead of overflowing.
+  capped instead of overflowing. When the kernel can't allocate the
+  capture buffer ("Cannot allocate memory", sngrep #426) the device is
+  opened again with half the buffer, down to 128 KB, with a warning.
 - **Big segments**: frames and reassembled TCP payloads up to the snaplen
   are handled, and the 64 KB SIP size limit applies to each message, so
   GRO/loopback segments with many messages and SIP messages over 10 KB are
@@ -196,10 +199,16 @@ Features requested in sngrep issues:
 - **RTP over TCP** (#490): RFC 4571 framed RTP/RTCP on TCP connections of
   streams announced with `TCP/RTP/AVP` in SDP, also when a frame is split
   over segments or a segment holds several frames.
+- **Custom colors** (#435): `theme.fg`, `theme.bg`, `theme.barfg`,
+  `theme.accent` and `theme.bar` in the configuration replace colors of
+  the selected theme with palette numbers, names or `#rrggbb` (see
+  `config/sipgreprc`).
 - **HEP from several agents** (#428): with `capture.dedup on` (default) the
   same packet received in HEP from several capture agents within 200 ms
   is kept once (same addresses, ports, protocol and payload); SIP
-  retransmissions are 500 ms or more apart and are kept.
+  retransmissions are 500 ms or more apart and are kept. Packets are
+  remembered for 5 s after they arrive, so an agent that lags behind
+  another (or pcap files replayed with `-H` at full speed) is handled.
 - **`-O` rotation by size** (#465): `--output-size 100M` (`capture.outsize`)
   renames the file to `out.1.pcap` (older ones shift to `out.2.pcap`...)
   when it reaches the size and starts a new one; `--output-files N`

@@ -178,8 +178,25 @@ func TestTLSKeylogAppended(t *testing.T) {
 	if s := tlsKeyLog.lookup(klClientRandom, cr); hex.EncodeToString(s) != "aabbcc" {
 		t.Fatalf("secret %x", s)
 	}
-	if err := TLSCheckKeylog(filepath.Join(t.TempDir(), "missing")); err == nil {
-		t.Error("missing key log accepted")
+	// A key log that does not exist yet is accepted (the application
+	// creates it on its first connection) and read once it appears; one in
+	// a missing directory is refused
+	if err := TLSCheckKeylog(filepath.Join(t.TempDir(), "nodir", "keys.log")); err == nil {
+		t.Error("key log in a missing directory accepted")
+	}
+	later := filepath.Join(t.TempDir(), "later.log")
+	if err := TLSCheckKeylog(later); err != nil {
+		t.Fatalf("key log not created yet: %v", err)
+	}
+	cr2 := bytes.Repeat([]byte{7}, 32)
+	if tlsKeyLog.lookup(klClientRandom, cr2) != nil {
+		t.Fatal("secret before the key log exists")
+	}
+	if err := os.WriteFile(later, []byte("CLIENT_RANDOM "+hex.EncodeToString(cr2)+" ddee\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := tlsKeyLog.lookup(klClientRandom, cr2); hex.EncodeToString(s) != "ddee" {
+		t.Fatalf("secret %x after the key log was created", s)
 	}
 }
 

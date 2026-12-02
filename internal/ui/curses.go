@@ -27,6 +27,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -537,30 +538,53 @@ func initColors() {
 		}
 	}
 	hasColors = scr.Colors() >= 8
-	var accent, bar [8]int
-	for i := 0; i < 8; i++ {
-		accent[i], bar[i] = i, i
-		if th != nil {
-			accent[i], bar[i] = th.accent[i], th.bar[i]
-		}
-	}
 	col := func(c int) tcell.Color {
 		if c < 0 {
 			return tcell.ColorDefault
 		}
 		return tcell.PaletteColor(c)
 	}
-	fg, bg := -1, -1
-	if th == nil && setting.HasValue(setting.Background, "dark") {
-		fg, bg = colorWhite, colorBlack
+	var accent, bar [8]tcell.Color
+	for i := 0; i < 8; i++ {
+		accent[i], bar[i] = col(i), col(i)
+		if th != nil {
+			accent[i], bar[i] = col(th.accent[i]), col(th.bar[i])
+		}
 	}
+	fg, bg := tcell.ColorDefault, tcell.ColorDefault
+	if th == nil && setting.HasValue(setting.Background, "dark") {
+		fg, bg = col(colorWhite), col(colorBlack)
+	}
+	// Custom colors from the configuration (sngrep #435) replace those of
+	// the theme
+	custom := func(id setting.ID, c *tcell.Color) {
+		if v, ok := ParseColor(setting.Value(id)); ok {
+			*c = v
+		}
+	}
+	custom(setting.ThemeFg, &fg)
+	custom(setting.ThemeBg, &bg)
 	barFg := fg
 	if th != nil {
-		barFg = th.barFg
+		barFg = col(th.barFg)
 	}
-	def := tcell.StyleDefault.Foreground(col(fg)).Background(col(bg))
+	custom(setting.ThemeBarFg, &barFg)
+	customList := func(id setting.ID, cs *[8]tcell.Color) {
+		for i, v := range strings.Split(setting.Value(id), ",") {
+			if i >= len(cs) {
+				break
+			}
+			if c, ok := ParseColor(v); ok {
+				cs[i] = c
+			}
+		}
+	}
+	customList(setting.ThemeAccent, &accent)
+	customList(setting.ThemeBar, &bar)
+
+	def := tcell.StyleDefault.Foreground(fg).Background(bg)
 	scr.SetStyle(def)
-	pair := func(f, b int) tcell.Style { return tcell.StyleDefault.Foreground(col(f)).Background(col(b)) }
+	pair := func(f, b tcell.Color) tcell.Style { return tcell.StyleDefault.Foreground(f).Background(b) }
 	pairStyles[theme.Default] = def
 	pairStyles[theme.CyanOnDef] = pair(accent[colorCyan], bg)
 	pairStyles[theme.YellowOnDef] = pair(accent[colorYellow], bg)
@@ -579,6 +603,29 @@ func initColors() {
 	pairStyles[theme.BlueOnWhite] = pair(accent[colorBlue], bar[colorWhite])
 	pairStyles[theme.CyanOnWhite] = pair(accent[colorCyan], bar[colorWhite])
 	pairStyles[theme.CyanOnBlack] = pair(accent[colorCyan], bar[colorBlack])
+}
+
+// ParseColor parses a color of the configuration: a palette number
+// (0-255), a color name ("red", "darkorange", "default") or "#rrggbb".
+// ok is false for an empty or unknown value.
+func ParseColor(v string) (tcell.Color, bool) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return tcell.ColorDefault, false
+	}
+	if v == "default" || v == "none" {
+		return tcell.ColorDefault, true
+	}
+	if n, err := strconv.Atoi(v); err == nil {
+		if n < 0 || n > 255 {
+			return tcell.ColorDefault, false
+		}
+		return tcell.PaletteColor(n), true
+	}
+	if c := tcell.GetColor(v); c != tcell.ColorDefault {
+		return c, true
+	}
+	return tcell.ColorDefault, false
 }
 
 func styleOf(a Attr) tcell.Style {

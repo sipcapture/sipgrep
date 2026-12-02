@@ -140,7 +140,7 @@ func Init(limit int, rtpCapture, rotate bool, bufferSize int) {
 	cfg.dedup, cfg.hepDedup = nil, nil
 	if setting.Enabled(setting.CaptureDedup) {
 		cfg.dedup = newDedup()
-		cfg.hepDedup = newDedup()
+		cfg.hepDedup = newHEPDedup()
 	}
 	switch {
 	case setting.HasValue(setting.CaptureStorage, "none"):
