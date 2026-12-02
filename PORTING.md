@@ -199,6 +199,10 @@ Features requested in sngrep issues:
 - **RTP over TCP** (#490): RFC 4571 framed RTP/RTCP on TCP connections of
   streams announced with `TCP/RTP/AVP` in SDP, also when a frame is split
   over segments or a segment holds several frames.
+- **Custom colors** (#435): `theme.fg`, `theme.bg`, `theme.barfg`,
+  `theme.accent` and `theme.bar` in the configuration replace colors of
+  the selected theme with palette numbers, names or `#rrggbb` (see
+  `config/sipgreprc`).
 - **HEP from several agents** (#428): with `capture.dedup on` (default) the
   same packet received in HEP from several capture agents within 200 ms
   is kept once (same addresses, ports, protocol and payload); SIP
