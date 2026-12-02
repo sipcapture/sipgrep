@@ -91,6 +91,10 @@ func settingsEntries() []*settingsEntry {
 		e(1, setting.RTPParse, "Parse RTP and RTCP ........................"),
 		e(1, setting.RTPPortMatch, "Match RTP by port only (NAT/DMZ) .........."),
 		e(1, setting.SIPMaxTransactions, "Max transactions per dialog (0 = all) ....."),
+		e(2, setting.CFReinvite, "Show in-dialog INVITE as RE-INVITE ........"),
+		e(2, setting.CFHideTCPRetrans, "Hide TCP retransmissions .................."),
+		e(2, setting.CFMergeAlias, "Merge addresses with same alias ..........."),
+		e(0, setting.CRUTF8, "Show UTF-8 characters in messages ........."),
 	}
 }
 

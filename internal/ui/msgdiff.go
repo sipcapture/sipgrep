@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/sipcapture/sipgrep/internal/keys"
+	"github.com/sipcapture/sipgrep/internal/setting"
 	"github.com/sipcapture/sipgrep/internal/sip"
 	"github.com/sipcapture/sipgrep/internal/theme"
 )
@@ -97,6 +98,7 @@ func drawDiffMessage(win *Window, msg *sip.Msg, hl []bool) {
 	win.MvPrint(0, 0, msg.Header())
 	win.AttrSet(ANormal)
 	line, column := 2, 0
+	utf8ok := setting.Enabled(setting.CRUTF8)
 	for i := 0; i < len(payload); i++ {
 		c := payload[i]
 		if c == '\r' {
@@ -118,6 +120,22 @@ func drawDiffMessage(win *Window, msg *sip.Msg, hl []bool) {
 			win.AttrSet(ColorPair(theme.YellowOnDef))
 		} else {
 			win.AttrSet(ANormal)
+		}
+		if r, size, w := printableRune(payload[i:], utf8ok); c >= 0x80 && size > 1 {
+			i += size - 1
+			if w == 0 {
+				continue
+			}
+			if column+w > width {
+				line++
+				column = 0
+				if line == height {
+					break
+				}
+			}
+			win.MvAddCh(line, column, r)
+			column += w
+			continue
 		}
 		if c < 0x20 || c >= 0x7f {
 			c = '.'

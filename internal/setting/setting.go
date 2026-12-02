@@ -145,6 +145,10 @@ const (
 	SIPMaxTransactions
 	RTPParse
 	RTPPortMatch
+	CFReinvite
+	CFHideTCPRetrans
+	CFMergeAlias
+	CRUTF8
 	Count
 )
 
@@ -229,6 +233,10 @@ var settings = []Setting{
 	{SIPMaxTransactions, "sip.maxtransactions", FmtNumber, "0", nil},
 	{RTPParse, "rtp.parse", FmtEnum, On, enumOnOff},
 	{RTPPortMatch, "rtp.portmatch", FmtEnum, Off, enumOnOff},
+	{CFReinvite, "cf.reinvite", FmtEnum, On, enumOnOff},
+	{CFHideTCPRetrans, "cf.hidetcpretrans", FmtEnum, On, enumOnOff},
+	{CFMergeAlias, "cf.mergealias", FmtEnum, Off, enumOnOff},
+	{CRUTF8, "cr.utf8", FmtEnum, On, enumOnOff},
 }
 
 // ByID returns the setting with the given id (nil if not found)
