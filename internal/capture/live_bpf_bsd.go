@@ -101,10 +101,18 @@ func openBPFDevice() (int, error) {
 	return -1, first
 }
 
-func openLive(dev string, bufferMB int) (*bpfHandle, int, error) {
+func openLive(dev string, bufferMB int) (liveHandle, int, error) {
 	if dev == "any" {
-		return nil, 0, fmt.Errorf("Couldn't open device any: not supported on %s without libpcap, give an interface name", runtime.GOOS)
+		return openAny(bufferMB)
 	}
+	h, link, err := openOne(dev, bufferMB)
+	if err != nil {
+		return nil, 0, err
+	}
+	return h, link, nil
+}
+
+func openOne(dev string, bufferMB int) (*bpfHandle, int, error) {
 	if _, err := net.InterfaceByName(dev); err != nil {
 		return nil, 0, fmt.Errorf("Couldn't open device %s: %v", dev, err)
 	}
@@ -273,7 +281,7 @@ func Devices() ([]string, error) {
 	for _, i := range ifaces {
 		names = append(names, i.Name)
 	}
-	return names, nil
+	return append(names, "any"), nil
 }
 
 // Features returns the optional features compiled in

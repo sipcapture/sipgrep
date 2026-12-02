@@ -54,7 +54,7 @@ so on build one system. Cross builds don't use cgo:
 | System | `make` on that system | `make nolibpcap`, or `make cross` from Linux |
 |---|---|---|
 | Linux | libpcap | AF_PACKET live capture |
-| macOS, FreeBSD, DragonFly, OpenBSD, NetBSD | libpcap of the system | /dev/bpf live capture (no `-d any`) |
+| macOS, FreeBSD, DragonFly, OpenBSD, NetBSD | libpcap of the system | /dev/bpf live capture |
 | Solaris, illumos | libpcap, if installed | files (`-I`) and HEP (`-L`) only |
 | Windows | Npcap SDK and a C compiler needed, not tested | files and HEP only |
 
@@ -66,10 +66,12 @@ the BSDs through a `/dev/bpf` device, and compiles capture filters to BPF
 with its own compiler (`internal/pcapfilter`), which the CI checks against
 libpcap on thousands of packets. On Linux `-d any`, `-B` (with the retry on
 a smaller buffer when memory is short), promiscuous mode and VLAN tags work
-as with libpcap. On macOS and the BSDs there is no `any` device (libpcap
-has none there either, except macOS's pktap), `-B` is capped by the kernel
-(`debug.bpf_maxbufsize` on macOS, `net.bpf.maxbufsize` on FreeBSD), and
-capture needs root or read access to `/dev/bpf*`.
+as with libpcap. On macOS and the BSDs `any` (the default device) opens a `/dev/bpf` on
+every interface that is up and merges them into one stream of Linux cooked
+frames, with the duplicate filter for packets seen on several interfaces;
+interfaces that come up later (a VPN) are not added until a restart. `-B`
+is capped by the kernel (`debug.bpf_maxbufsize` on macOS,
+`net.bpf.maxbufsize` on FreeBSD), and capture needs root or read access to `/dev/bpf*`.
 
 The filter compiler understands what is used for SIP: `host`, `net`
 (`/len`, `mask`, `net 10.1`), `port`, `portrange`, with `src`, `dst`,

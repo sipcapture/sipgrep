@@ -55,7 +55,7 @@ func bpfReadUntil(t *testing.T, h *bpfHandle, want string, timeout time.Duration
 // packets sent to SIPGREP_TEST_ADDR.
 func TestBPFLoopback(t *testing.T) {
 	dev := "lo0"
-	h, link, err := openLive(dev, 1)
+	h, link, err := openOne(dev, 1)
 	if err != nil {
 		if strings.Contains(err.Error(), "needs root") {
 			t.Skip(err)
@@ -102,4 +102,51 @@ func TestBPFLoopback(t *testing.T) {
 	if _, _, err := h.ReadPacketData(); err != io.EOF {
 		t.Errorf("read after close: %v", err)
 	}
+}
+
+// "any" opens every interface that is up and gives Linux cooked frames
+func TestBPFAny(t *testing.T) {
+	h, link, err := openLive("any", 1)
+	if err != nil {
+		if strings.Contains(err.Error(), "needs root") {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if link != dltLinuxSLL {
+		t.Fatalf("link %d", link)
+	}
+	if err := h.SetBPFFilter("udp port 50602"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.Dial("udp", "127.0.0.1:50602")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	tag := fmt.Sprintf("INVITE-any-%d", time.Now().UnixNano())
+	go func() {
+		for i := 0; i < 20; i++ {
+			c.Write([]byte(tag))
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		data, _, err := h.ReadPacketData()
+		if isTimeout(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(tag)) {
+			if len(data) < 17 || data[14] != 0x08 || data[15] != 0 || data[16]>>4 != 4 {
+				t.Errorf("bad cooked frame % x", data[:20])
+			}
+			return
+		}
+	}
+	t.Fatal("packet not captured on any")
 }
