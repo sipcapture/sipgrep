@@ -76,10 +76,14 @@ func filterPayloadFromSetting(value string) {
 	}
 }
 
+// maxListColumns is the max number of cl.columnN options read: builtin
+// attributes plus custom header columns (hdr:Name)
+const maxListColumns = 64
+
 func (u *callListUI) create() {
 	u.panelCreate(Lines(), Cols())
 	u.columns = nil
-	for i := 0; i < int(sip.AttrCount); i++ {
+	for i := 0; i < maxListColumns; i++ {
 		field, ok := setting.OptionValue(fmt.Sprintf("cl.column%d", i))
 		if !ok || field == "" {
 			continue

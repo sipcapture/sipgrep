@@ -22,11 +22,13 @@ package sip
 
 import (
 	"encoding/binary"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sipcapture/sipgrep/internal/packet"
+	"github.com/sipcapture/sipgrep/internal/setting"
 )
 
 // RTP related constants
@@ -137,6 +139,20 @@ type RTCPInfo struct {
 	FDiscard uint8
 	MOSL     uint8
 	MOSC     uint8
+
+	// Summary of all the RTCP packets of the stream
+	SRCount, RRCount, XRCount uint32
+	// Blocks is the number of report blocks
+	Blocks uint32
+	// MaxFLost and MeanFLost are the fraction lost (/256) of report blocks
+	MaxFLost  uint8
+	MeanFLost float64
+	// MaxJitter is the max interarrival jitter (timestamp units)
+	MaxJitter uint32
+	// Round trip time (ms) computed from LSR/DLSR as seen at the capture
+	// point (RFC 3550 section 6.4.1)
+	RTTSamples               uint32
+	RTTLast, RTTMax, RTTMean float64
 }
 
 // Event is a RFC4733 telephone event
@@ -164,6 +180,22 @@ type Stream struct {
 	Stats          RTPStats
 	FmtCode        uint32
 	RTCP           RTCPInfo
+	// UDPTL is true for T.38 fax streams (m=image udptl): their packets are
+	// not RTP so no RTP statistics are computed
+	UDPTL bool
+}
+
+// Label returns the protocol name of the stream to display (RTP, RTCP, T38)
+func (s *Stream) Label() string {
+	switch {
+	case s == nil:
+		return ""
+	case s.UDPTL:
+		return "T38"
+	case s.Type == packet.RTCP:
+		return "RTCP"
+	}
+	return "RTP"
 }
 
 // NewStream creates a new stream
@@ -193,6 +225,9 @@ func (s *Stream) Call() *Call {
 func (s *Stream) Format() string {
 	if s == nil || s.Media == nil {
 		return ""
+	}
+	if s.UDPTL {
+		return s.Media.PreferedFormat()
 	}
 	if f := RTPStandardFormat(s.FmtCode); f != "" {
 		return f
@@ -332,7 +367,7 @@ func timeSecs(t time.Time) float64 {
 
 func (s *Stream) updateRTPStats(pkt *packet.Packet) {
 	payload := pkt.Payload
-	if s.Type != packet.RTP || len(payload) < RTPHdrLength {
+	if s.Type != packet.RTP || s.UDPTL || len(payload) < RTPHdrLength {
 		return
 	}
 	st := &s.Stats
@@ -513,130 +548,307 @@ func DataIsRTCP(data []byte) bool {
 	return data[0]>>6 == RTPVersionRFC1889 && data[0] > 127 && data[0] < 192 && data[1] >= 192 && data[1] <= 223
 }
 
-func (s *Stream) parseReportBlocks(payload []byte, offset int, count int) {
+// ntpMiddle returns the middle 32 bits of the NTP timestamp of t
+func ntpMiddle(t time.Time) uint32 {
+	secs := uint64(t.Unix()) + 2208988800
+	frac := uint64(t.Nanosecond()) * 65536 / 1000000000
+	return uint32((secs&0xffff)<<16 | frac)
+}
+
+func (s *Stream) parseReportBlocks(payload []byte, offset int, count int, arrival time.Time) {
+	info := &s.RTCP
 	for i := 0; i < count; i++ {
 		if offset+24 > len(payload) {
 			break
 		}
 		blk := payload[offset:]
-		s.RTCP.FLost = blk[4]
+		info.FLost = blk[4]
 		lost := uint32(blk[5])<<16 | uint32(blk[6])<<8 | uint32(blk[7])
 		if lost&0x800000 != 0 {
 			lost |= 0xff000000
 		}
-		s.RTCP.Lost = int32(lost)
-		s.RTCP.HSeq = binary.BigEndian.Uint32(blk[8:])
-		s.RTCP.Jitter = binary.BigEndian.Uint32(blk[12:])
-		s.RTCP.Reported = true
+		info.Lost = int32(lost)
+		info.HSeq = binary.BigEndian.Uint32(blk[8:])
+		info.Jitter = binary.BigEndian.Uint32(blk[12:])
+		info.Reported = true
+		info.Blocks++
+		if info.FLost > info.MaxFLost {
+			info.MaxFLost = info.FLost
+		}
+		info.MeanFLost += (float64(info.FLost) - info.MeanFLost) / float64(info.Blocks)
+		if info.Jitter > info.MaxJitter {
+			info.MaxJitter = info.Jitter
+		}
+		lsr := binary.BigEndian.Uint32(blk[16:])
+		dlsr := binary.BigEndian.Uint32(blk[20:])
+		if lsr != 0 && !arrival.IsZero() {
+			// 1/65536 s units, ignore negative or absurd (> 60s) values
+			if rtt := ntpMiddle(arrival) - lsr - dlsr; rtt < 60*65536 {
+				ms := float64(rtt) * 1000 / 65536
+				info.RTTSamples++
+				info.RTTLast = ms
+				if ms > info.RTTMax {
+					info.RTTMax = ms
+				}
+				info.RTTMean += (ms - info.RTTMean) / float64(info.RTTSamples)
+			}
+		}
 		offset += 24
 	}
 }
 
-// CheckRTPPacket checks if the packet belongs to a known RTP/RTCP stream
-// and updates the stream information.
+// RTCPSummary returns a text summary of the RTCP reports of the stream.
+// clock is the RTP clock rate of the related RTP stream, used to show the
+// jitter in milliseconds (0 if unknown).
+func (s *Stream) RTCPSummary(clock uint32) []string {
+	if s == nil {
+		return nil
+	}
+	info := &s.RTCP
+	jitter := func(ts uint32) string {
+		if clock == 0 {
+			return fmt.Sprintf("%d ts units", ts)
+		}
+		return fmt.Sprintf("%.2f ms", float64(ts)*1000/float64(clock))
+	}
+	l := []string{
+		fmt.Sprintf("RTCP packets:        %d (SR %d, RR %d, XR %d)", s.PktCnt, info.SRCount, info.RRCount, info.XRCount),
+	}
+	if info.SRCount > 0 {
+		l = append(l, fmt.Sprintf("Sender packets:      %d", info.SPC))
+	}
+	if info.Reported {
+		l = append(l,
+			fmt.Sprintf("Report blocks:       %d", info.Blocks),
+			fmt.Sprintf("Fraction lost:       last %.1f%%, max %.1f%%, mean %.1f%%",
+				float64(info.FLost)*100/256, float64(info.MaxFLost)*100/256, info.MeanFLost*100/256),
+			fmt.Sprintf("Cumulative lost:     %d", info.Lost),
+			fmt.Sprintf("Highest sequence:    %d", info.HSeq),
+			fmt.Sprintf("Jitter:              last %s, max %s", jitter(info.Jitter), jitter(info.MaxJitter)),
+		)
+	}
+	if info.RTTSamples > 0 {
+		l = append(l, fmt.Sprintf("Round trip (LSR):    last %.1f ms, max %.1f ms, mean %.1f ms",
+			info.RTTLast, info.RTTMax, info.RTTMean))
+	}
+	if info.FDiscard > 0 || info.MOSL > 0 || info.MOSC > 0 {
+		l = append(l, fmt.Sprintf("Fraction discarded:  %d / 256", info.FDiscard))
+	}
+	if info.MOSL > 0 || info.MOSC > 0 {
+		l = append(l,
+			fmt.Sprintf("MOS Listening:       %.1f", float64(info.MOSL)/10),
+			fmt.Sprintf("MOS Conversational:  %.1f", float64(info.MOSC)/10))
+	}
+	return l
+}
+
+// CheckRTPPacket checks if the packet belongs to a known RTP/RTCP/UDPTL
+// stream and updates the stream information.
 func (l *CallList) CheckRTPPacket(pkt *packet.Packet) *Stream {
+	if setting.Disabled(setting.RTPParse) {
+		return nil
+	}
+	payload := pkt.Payload
+	if DataIsRTP(payload) {
+		if stream := l.checkRTP(pkt); stream != nil {
+			return stream
+		}
+	} else if DataIsRTCP(payload) {
+		if stream := l.checkRTCP(pkt); stream != nil {
+			return stream
+		}
+	}
+	if DataIsUDPTL(payload) {
+		return l.checkUDPTL(pkt)
+	}
+	return nil
+}
+
+func (l *CallList) checkRTP(pkt *packet.Packet) *Stream {
 	payload := pkt.Payload
 	src, dst := pkt.Src, pkt.Dst
-
-	if DataIsRTP(payload) {
-		format := uint32(payload[1] & 0x7f)
-		stream := l.findStreamFormat(src, dst, format)
-		if stream == nil {
-			return nil
-		}
-		call := stream.Media.Msg.Call
-		// Stream with different format: create a new one
-		if stream.IsComplete() && stream.FmtCode != format {
-			stream = NewStream(stream.Media, dst, packet.RTP)
-			stream.complete(src)
-			stream.setFormat(format)
-			stream.setTelephoneEvent()
-			call.AddStream(stream)
-		}
-		if !stream.IsComplete() {
-			stream.complete(src)
-			stream.setFormat(format)
-			stream.setTelephoneEvent()
-			// Create an stream for the reverse direction
-			reverse := call.findStream(stream.Dst, stream.Src)
-			if reverse == nil {
+	format := uint32(payload[1] & 0x7f)
+	stream := l.findStreamFormat(src, dst, format)
+	if stream == nil {
+		return nil
+	}
+	call := stream.Media.Msg.Call
+	// Stream with different format: create a new one
+	if stream.IsComplete() && stream.FmtCode != format {
+		stream = NewStream(stream.Media, dst, packet.RTP)
+		stream.complete(src)
+		stream.setFormat(format)
+		stream.setTelephoneEvent()
+		call.AddStream(stream)
+	}
+	if !stream.IsComplete() {
+		stream.complete(src)
+		stream.setFormat(format)
+		stream.setTelephoneEvent()
+		// Create an stream for the reverse direction
+		reverse := call.findStream(stream.Dst, stream.Src)
+		if reverse == nil {
+			reverse = NewStream(stream.Media, stream.Src, packet.RTP)
+			reverse.complete(stream.Dst)
+			reverse.setFormat(format)
+			reverse.setTelephoneEvent()
+			call.AddStream(reverse)
+		} else if reverse.Src.Port != 0 && !stream.Src.Equals(reverse.Src) {
+			if call.findExactStream(stream.Dst, stream.Src) == nil {
 				reverse = NewStream(stream.Media, stream.Src, packet.RTP)
 				reverse.complete(stream.Dst)
 				reverse.setFormat(format)
 				reverse.setTelephoneEvent()
 				call.AddStream(reverse)
-			} else if reverse.Src.Port != 0 && !stream.Src.Equals(reverse.Src) {
-				if call.findExactStream(stream.Dst, stream.Src) == nil {
-					reverse = NewStream(stream.Media, stream.Src, packet.RTP)
-					reverse.complete(stream.Dst)
-					reverse.setFormat(format)
-					reverse.setTelephoneEvent()
-					call.AddStream(reverse)
-				}
 			}
 		}
-		if stream.TelephoneEvent {
-			stream.addEvent(pkt)
-		}
-		stream.AddPacket(pkt)
-		return stream
 	}
+	if stream.TelephoneEvent {
+		stream.addEvent(pkt)
+	}
+	stream.AddPacket(pkt)
+	return stream
+}
 
-	if DataIsRTCP(payload) {
-		stream := l.findRTCPStream(src, dst)
-		if stream == nil {
-			return nil
+func (l *CallList) checkRTCP(pkt *packet.Packet) *Stream {
+	payload := pkt.Payload
+	src, dst := pkt.Src, pkt.Dst
+	stream := l.findRTCPStream(src, dst)
+	if stream == nil {
+		return nil
+	}
+	for len(payload) > 0 {
+		if len(payload) < RTCPHdrLength {
+			break
 		}
-		for len(payload) > 0 {
-			if len(payload) < RTCPHdrLength {
+		if payload[0]>>6 != RTPVersionRFC1889 {
+			break
+		}
+		plen := int(binary.BigEndian.Uint16(payload[2:]))*4 + 4
+		if plen > len(payload) {
+			break
+		}
+		count := int(payload[0] & 0x1f)
+		switch payload[1] {
+		case rtcpSR:
+			if len(payload) >= 28 {
+				stream.RTCP.SRCount++
+				stream.RTCP.SPC = binary.BigEndian.Uint32(payload[20:])
+				stream.parseReportBlocks(payload, 28, count, pkt.Time())
+			}
+		case rtcpRR:
+			stream.RTCP.RRCount++
+			stream.parseReportBlocks(payload, 8, count, pkt.Time())
+		case rtcpSDES, rtcpBYE, rtcpAPP, rtcpRTPFB, rtcpPSFB:
+		case rtcpXR:
+			if len(payload) < 8 {
 				break
 			}
-			if payload[0]>>6 != RTPVersionRFC1889 {
-				break
-			}
-			plen := int(binary.BigEndian.Uint16(payload[2:]))*4 + 4
-			if plen > len(payload) {
-				break
-			}
-			count := int(payload[0] & 0x1f)
-			switch payload[1] {
-			case rtcpSR:
-				if len(payload) >= 28 {
-					stream.RTCP.SPC = binary.BigEndian.Uint32(payload[20:])
-					stream.parseReportBlocks(payload, 28, count)
-				}
-			case rtcpRR:
-				stream.parseReportBlocks(payload, 8, count)
-			case rtcpSDES, rtcpBYE, rtcpAPP, rtcpRTPFB, rtcpPSFB:
-			case rtcpXR:
-				if len(payload) < 8 {
+			stream.RTCP.XRCount++
+			xrlen := int(binary.BigEndian.Uint16(payload[2:]))*4 + 4
+			bsize := 8
+			for bsize < xrlen {
+				if bsize+4 > len(payload) {
 					break
 				}
-				xrlen := int(binary.BigEndian.Uint16(payload[2:]))*4 + 4
-				bsize := 8
-				for bsize < xrlen {
-					if bsize+4 > len(payload) {
-						break
-					}
-					btype := payload[bsize]
-					blen := int(binary.BigEndian.Uint16(payload[bsize+2:]))
-					if btype == rtcpXRVoIPMetrics && bsize+36 <= len(payload) {
-						b := payload[bsize:]
-						stream.RTCP.FLost = b[8]
-						stream.RTCP.FDiscard = b[9]
-						stream.RTCP.MOSL = b[28]
-						stream.RTCP.MOSC = b[29]
-					}
-					bsize += blen*4 + 4
+				btype := payload[bsize]
+				blen := int(binary.BigEndian.Uint16(payload[bsize+2:]))
+				if btype == rtcpXRVoIPMetrics && bsize+36 <= len(payload) {
+					b := payload[bsize:]
+					stream.RTCP.FLost = b[8]
+					stream.RTCP.FDiscard = b[9]
+					stream.RTCP.MOSL = b[28]
+					stream.RTCP.MOSC = b[29]
 				}
-			default:
-				plen = len(payload)
+				bsize += blen*4 + 4
 			}
-			payload = payload[plen:]
+		default:
+			plen = len(payload)
 		}
+		payload = payload[plen:]
+	}
+	stream.complete(src)
+	stream.AddPacket(pkt)
+	return stream
+}
+
+// DataIsUDPTL checks if data looks like a UDPTL packet (T.38, ITU-T T.38
+// annex A): a sequence number followed by a primary IFP packet with a
+// length determinant that fits in the packet
+func DataIsUDPTL(data []byte) bool {
+	if len(data) < 4 {
+		return false
+	}
+	var l, off int
+	switch {
+	case data[2]&0x80 == 0:
+		l, off = int(data[2]), 3
+	case data[2]&0xc0 == 0x80:
+		l, off = int(data[2]&0x3f)<<8|int(data[3]), 4
+	default:
+		return false
+	}
+	return l > 0 && off+l <= len(data)
+}
+
+func (l *CallList) checkUDPTL(pkt *packet.Packet) *Stream {
+	src, dst := pkt.Src, pkt.Dst
+	var stream *Stream
+	for i := len(l.active) - 1; i >= 0 && stream == nil; i-- {
+		stream = l.active[i].findUDPTLStream(src, dst, false)
+	}
+	if stream == nil && setting.Enabled(setting.RTPPortMatch) {
+		stream = l.findPortStream(dst, func(s *Stream) bool { return s.UDPTL })
+	}
+	if stream == nil {
+		return nil
+	}
+	if !stream.IsComplete() {
 		stream.complete(src)
-		stream.AddPacket(pkt)
-		return stream
+		call := stream.Call()
+		if call.findUDPTLStream(stream.Dst, stream.Src, false) == nil {
+			reverse := NewStream(stream.Media, stream.Src, packet.RTP)
+			reverse.UDPTL = true
+			reverse.complete(stream.Dst)
+			call.AddStream(reverse)
+		}
+	}
+	stream.AddPacket(pkt)
+	return stream
+}
+
+// findUDPTLStream finds a T.38 stream of the call. Streams that have not
+// received packets match any source. With sdp set, it only checks the
+// destination (used to avoid duplicated SDP streams).
+func (c *Call) findUDPTLStream(src, dst packet.Address, sdp bool) *Stream {
+	for i := len(c.Streams) - 1; i >= 0; i-- {
+		s := c.Streams[i]
+		if !s.UDPTL || !s.Dst.Equals(dst) {
+			continue
+		}
+		if sdp || !s.IsComplete() || s.Src.Equals(src) {
+			return s
+		}
+	}
+	return nil
+}
+
+// findPortStream finds a stream of an active call that has not received
+// packets yet and whose SDP port is the destination port of the packet.
+// Used when media goes through NAT or a DMZ and its addresses do not
+// match the SDP ones (rtp.portmatch setting). The stream destination is
+// updated to the real address.
+func (l *CallList) findPortStream(dst packet.Address, kind func(*Stream) bool) *Stream {
+	for i := len(l.active) - 1; i >= 0; i-- {
+		call := l.active[i]
+		for j := len(call.Streams) - 1; j >= 0; j-- {
+			s := call.Streams[j]
+			if s.IsComplete() || s.Dst.Port != dst.Port || !kind(s) {
+				continue
+			}
+			s.Dst = dst
+			return s
+		}
 	}
 	return nil
 }
@@ -647,7 +859,7 @@ func (l *CallList) findStreamFormat(src, dst packet.Address, format uint32) *Str
 		call := l.active[i]
 		for j := len(call.Streams) - 1; j >= 0; j-- {
 			stream := call.Streams[j]
-			if stream.Type != packet.RTP {
+			if stream.Type != packet.RTP || stream.UDPTL {
 				continue
 			}
 			if stream.IsComplete() {
@@ -662,6 +874,9 @@ func (l *CallList) findStreamFormat(src, dst packet.Address, format uint32) *Str
 			}
 		}
 	}
+	if candidate == nil && setting.Enabled(setting.RTPPortMatch) {
+		candidate = l.findPortStream(dst, func(s *Stream) bool { return s.Type == packet.RTP && !s.UDPTL })
+	}
 	return candidate
 }
 
@@ -673,6 +888,9 @@ func (l *CallList) findRTCPStream(src, dst packet.Address) *Stream {
 			}
 			return stream
 		}
+	}
+	if setting.Enabled(setting.RTPPortMatch) {
+		return l.findPortStream(dst, func(s *Stream) bool { return s.Type == packet.RTCP })
 	}
 	return nil
 }

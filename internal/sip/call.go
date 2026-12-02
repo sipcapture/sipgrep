@@ -22,6 +22,7 @@ package sip
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -74,6 +75,55 @@ type Call struct {
 	Streams []*Stream
 	// RTPPackets captured for this call (for saving)
 	RTPPackets []*packet.Packet
+	// hdrs caches the values of custom header attributes
+	hdrs map[AttrID]*hdrCache
+	// identity caches the STIR/SHAKEN Identity of the dialog
+	identity hdrCache
+	ident    *Identity
+}
+
+// hdrCache is the value of a header in a dialog: the first message that
+// has it. scanned is the number of messages already searched.
+type hdrCache struct {
+	scanned int
+	value   string
+}
+
+// lookup searches the header in the messages not scanned yet
+func (h *hdrCache) lookup(c *Call, re *regexp.Regexp, match func(*regexp.Regexp, string) string) string {
+	for h.value == "" && h.scanned < len(c.Msgs) {
+		h.value = match(re, c.Msgs[h.scanned].Payload())
+		h.scanned++
+	}
+	return h.value
+}
+
+// HeaderAttribute returns the value of a custom header attribute
+func (c *Call) headerAttribute(id AttrID) string {
+	a := attrGet(id)
+	if a.re == nil {
+		return ""
+	}
+	if c.hdrs == nil {
+		c.hdrs = map[AttrID]*hdrCache{}
+	}
+	h := c.hdrs[id]
+	if h == nil {
+		h = &hdrCache{}
+		c.hdrs[id] = h
+	}
+	return h.lookup(c, a.re, headerMatch)
+}
+
+// Identity returns the decoded STIR/SHAKEN Identity header of the dialog
+// (the first message that has it) or nil
+func (c *Call) Identity() *Identity {
+	if c.identity.value == "" {
+		if v := c.identity.lookup(c, identityRegex, headerMatchFull); v != "" {
+			c.ident, _ = ParseIdentity(v)
+		}
+	}
+	return c.ident
 }
 
 // NewCall creates a new call
@@ -275,6 +325,21 @@ func (c *Call) Attribute(id AttrID) string {
 			return strconv.Itoa(c.Warning)
 		}
 		return ""
+	case AttrAttest, AttrIdentityOrig, AttrIdentityDest:
+		ident := c.Identity()
+		if ident == nil {
+			return ""
+		}
+		switch id {
+		case AttrAttest:
+			return truncAttr(ident.Attest)
+		case AttrIdentityOrig:
+			return truncAttr(ident.OrigTN)
+		}
+		return truncAttr(strings.Join(ident.DestTN, ","))
+	}
+	if id >= AttrCount {
+		return c.headerAttribute(id)
 	}
 	return c.FirstMsg().Attribute(id)
 }
@@ -375,4 +440,58 @@ func (c *Call) AddXCall(x *Call) {
 	}
 	c.changed = true
 	c.XCalls = append(c.XCalls, x)
+}
+
+// trimTransactions limits the number of transactions (distinct CSeq
+// numbers) kept in the dialog to max (at least 2). The first transaction,
+// that creates the dialog, is always kept; the oldest of the rest are
+// removed. Returns true if messages have been removed.
+func (c *Call) trimTransactions(max int) bool {
+	if max < 2 {
+		max = 2
+	}
+	if len(c.Msgs) <= max {
+		return false
+	}
+	var order []uint32
+	seen := make(map[uint32]struct{}, max+1)
+	for _, m := range c.Msgs {
+		if _, ok := seen[m.CSeq]; !ok {
+			seen[m.CSeq] = struct{}{}
+			order = append(order, m.CSeq)
+		}
+	}
+	if len(order) <= max {
+		return false
+	}
+	first := order[0]
+	drop := make(map[uint32]struct{}, len(order)-max)
+	for _, cseq := range order[1 : len(order)-max+1] {
+		if cseq != first {
+			drop[cseq] = struct{}{}
+		}
+	}
+	kept := c.Msgs[:0]
+	for _, m := range c.Msgs {
+		if _, ok := drop[m.CSeq]; ok {
+			continue
+		}
+		m.Index = len(kept)
+		kept = append(kept, m)
+	}
+	for i := len(kept); i < len(c.Msgs); i++ {
+		c.Msgs[i] = nil
+	}
+	c.Msgs = kept
+	// Header caches point to message positions: rescan unless found
+	for id, h := range c.hdrs {
+		if h.value == "" {
+			delete(c.hdrs, id)
+		}
+	}
+	if c.identity.value == "" {
+		c.identity = hdrCache{}
+	}
+	c.changed = true
+	return true
 }

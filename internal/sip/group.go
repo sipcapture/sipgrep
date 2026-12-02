@@ -256,18 +256,34 @@ func (g *CallGroup) PrevMsg(msg *Msg) *Msg {
 	}
 }
 
-// NextStream returns the next chronological RTP stream after given one
+// NextStream returns the next chronological RTP stream after given one.
+// Streams with the same start time are returned in storage order (they
+// used to make this loop forever, e.g. both directions of a call starting
+// in the same capture tick).
 func (g *CallGroup) NextStream(stream *Stream) *Stream {
-	var next *Stream
+	var list []*Stream
 	for _, c := range g.Calls {
 		for _, cand := range c.Streams {
 			if cand.Count() == 0 || cand.Type != packet.RTP {
 				continue
 			}
-			if cand.IsOlder(stream) && (next == nil || next.IsOlder(cand)) {
-				next = cand
-			}
+			list = append(list, cand)
 		}
 	}
-	return next
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Time.Before(list[j].Time) })
+	if stream == nil {
+		if len(list) == 0 {
+			return nil
+		}
+		return list[0]
+	}
+	for i, s := range list {
+		if s == stream {
+			if i+1 < len(list) {
+				return list[i+1]
+			}
+			return nil
+		}
+	}
+	return nil
 }

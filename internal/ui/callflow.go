@@ -872,7 +872,7 @@ func (u *callFlowUI) drawStream(a *flowArrow, cline int) int {
 		}
 	} else {
 		ts = stream.Time
-		text = fmt.Sprintf("RTP (%s) %d", stream.Format(), stream.Count())
+		text = fmt.Sprintf("%s (%s) %d", stream.Label(), stream.Format(), stream.Count())
 	}
 	u.streamColumns(a, stream)
 	if a.scolumn == nil || a.dcolumn == nil {
@@ -1103,23 +1103,12 @@ func drawStreamInfo(raw *Window, stream *sip.Stream) {
 	}
 	p("Active:      %s", active)
 	rtcp := sip.RelatedRTCPStream(stream)
-	if rtcp != nil && (rtcp.RTCP.Reported || rtcp.RTCP.SPC > 0 || rtcp.RTCP.FLost > 0 ||
-		rtcp.RTCP.FDiscard > 0 || rtcp.RTCP.MOSL > 0 || rtcp.RTCP.MOSC > 0) {
-		info := &rtcp.RTCP
+	if rtcp != nil && rtcp.Count() > 0 {
 		line += 2
-		raw.MvPrint(line, 0, "============ RTCP Information ============")
+		raw.MvPrint(line, 0, "============ RTCP Summary ============")
 		line++
-		p("Sender packets:      %d", info.SPC)
-		p("Fraction lost:       %d / 256", info.FLost)
-		if info.Reported {
-			p("Cumulative lost:     %d", info.Lost)
-			p("Highest sequence:    %d", info.HSeq)
-			p("RTCP jitter:         %d", info.Jitter)
-		}
-		p("Fraction discarded:  %d / 256", info.FDiscard)
-		if info.MOSL > 0 || info.MOSC > 0 {
-			p("MOS Listening:       %.1f", float64(info.MOSL)/10)
-			p("MOS Conversational:  %.1f", float64(info.MOSC)/10)
+		for _, l := range rtcp.RTCPSummary(clock) {
+			p("%s", l)
 		}
 	} else {
 		line += 2
