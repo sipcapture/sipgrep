@@ -257,39 +257,67 @@ func eepTCPClient(c net.Conn) {
 
 // buildFrame builds a fake Ethernet/IP/UDP frame for a HEP payload
 func buildFrame(ts time.Time, payload []byte, src, dst packet.Address) (packet.CaptureInfo, []byte) {
+	frame := append(ethHeader(src, dst), buildIP(packet.ProtoUDP, 0, payload, src, dst)...)
+	return packet.CaptureInfo{Timestamp: ts, CapLen: len(frame), Len: len(frame)}, frame
+}
+
+func isIPv6Pair(src, dst packet.Address) bool {
 	sip, dip := net.ParseIP(src.IP), net.ParseIP(dst.IP)
-	v6 := (sip != nil && sip.To4() == nil) || (dip != nil && dip.To4() == nil)
-	var frame []byte
+	return (sip != nil && sip.To4() == nil) || (dip != nil && dip.To4() == nil)
+}
+
+// ethHeader returns a fake Ethernet header for an IP packet between the
+// given addresses
+func ethHeader(src, dst packet.Address) []byte {
 	eth := []byte{0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0x08, 0x00}
-	udp := make([]byte, 8)
-	binary.BigEndian.PutUint16(udp, src.Port)
-	binary.BigEndian.PutUint16(udp[2:], dst.Port)
-	binary.BigEndian.PutUint16(udp[4:], uint16(8+len(payload)))
-	if v6 {
+	if isIPv6Pair(src, dst) {
 		eth[12], eth[13] = 0x86, 0xdd
-		ip := make([]byte, 40)
+	}
+	return eth
+}
+
+// buildIP builds an IPv4 or IPv6 packet with an UDP or TCP (PSH ACK,
+// given sequence number) header and the payload
+func buildIP(proto uint8, seq uint32, payload []byte, src, dst packet.Address) []byte {
+	sip, dip := net.ParseIP(src.IP), net.ParseIP(dst.IP)
+	var l4 []byte
+	if proto == packet.ProtoTCP {
+		l4 = make([]byte, 20)
+		binary.BigEndian.PutUint16(l4, src.Port)
+		binary.BigEndian.PutUint16(l4[2:], dst.Port)
+		binary.BigEndian.PutUint32(l4[4:], seq)
+		l4[12] = 5 << 4
+		l4[13] = 0x18 // PSH ACK
+		binary.BigEndian.PutUint16(l4[14:], 65535)
+	} else {
+		l4 = make([]byte, 8)
+		binary.BigEndian.PutUint16(l4, src.Port)
+		binary.BigEndian.PutUint16(l4[2:], dst.Port)
+		binary.BigEndian.PutUint16(l4[4:], uint16(8+len(payload)))
+	}
+	var ip []byte
+	if isIPv6Pair(src, dst) {
+		ip = make([]byte, 40)
 		ip[0] = 0x60
-		binary.BigEndian.PutUint16(ip[4:], uint16(8+len(payload)))
-		ip[6] = packet.ProtoUDP
+		binary.BigEndian.PutUint16(ip[4:], uint16(len(l4)+len(payload)))
+		ip[6] = proto
 		ip[7] = 128
 		copy(ip[8:24], sip.To16())
 		copy(ip[24:40], dip.To16())
-		frame = append(append(append(eth, ip...), udp...), payload...)
 	} else {
-		ip := make([]byte, 20)
+		ip = make([]byte, 20)
 		ip[0] = 0x45
-		binary.BigEndian.PutUint16(ip[2:], uint16(20+8+len(payload)))
+		binary.BigEndian.PutUint16(ip[2:], uint16(20+len(l4)+len(payload)))
 		ip[8] = 128
-		ip[9] = packet.ProtoUDP
+		ip[9] = proto
 		if sip != nil {
 			copy(ip[12:16], sip.To4())
 		}
 		if dip != nil {
 			copy(ip[16:20], dip.To4())
 		}
-		frame = append(append(append(eth, ip...), udp...), payload...)
 	}
-	return packet.CaptureInfo{Timestamp: ts, CapLen: len(frame), Len: len(frame)}, frame
+	return append(append(ip, l4...), payload...)
 }
 
 func eepReceiveV2(b []byte) *packet.Packet {

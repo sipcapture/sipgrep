@@ -271,3 +271,34 @@ func TestSeveralXCallIDs(t *testing.T) {
 		t.Errorf("related to A: %d", len(related))
 	}
 }
+
+// Messages decrypted from TLS are saved as plain TCP, so the saved file
+// can be read again (sngrep #220)
+func TestSaveDecryptedTLS(t *testing.T) {
+	SetKeyfile("../../testdata/tls.key")
+	defer SetKeyfile("")
+	calls := runFiles(t, "", "../../testdata/tls.pcap")
+	if len(calls) != 1 || calls[0].MsgCount() != 7 {
+		t.Fatalf("calls=%d", len(calls))
+	}
+	out := filepath.Join(t.TempDir(), "out.pcap")
+	d, err := OpenDumper(out, LinkType())
+	if err != nil {
+		t.Fatal(err)
+	}
+	packet.Lock()
+	for _, m := range calls[0].Msgs {
+		d.WritePacket(m.Packet)
+	}
+	packet.Unlock()
+	d.Close()
+	Close()
+	SetKeyfile("")
+	again := runFiles(t, "", out)
+	if len(again) != 1 || again[0].MsgCount() != 7 {
+		t.Fatalf("saved file: calls=%d", len(again))
+	}
+	if again[0].Msgs[0].Payload() != calls[0].Msgs[0].Payload() {
+		t.Error("saved message differs")
+	}
+}
