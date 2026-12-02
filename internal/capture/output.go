@@ -79,7 +79,8 @@ func rotatedName(path string, n int) string {
 			ext = ""
 		}
 	}
-	return filepath.Join(dir, fmt.Sprintf("%s.%d%s", strings.TrimSuffix(base, ext), n, ext))
+	// dir keeps its separator: the path stays as the user wrote it
+	return dir + fmt.Sprintf("%s.%d%s", strings.TrimSuffix(base, ext), n, ext)
 }
 
 // rotateDumpFile closes the -O file, shifts the rotated files and opens a

@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -33,6 +34,9 @@ import (
 // read were generated with sngrep 1.10.0 (see testdata/gen_testdata.py).
 func TestTextDump(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "sipgrep")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", bin, ".")
 	build.Env = append(os.Environ(), "GOTOOLCHAIN=local")
 	if out, err := build.CombinedOutput(); err != nil {
