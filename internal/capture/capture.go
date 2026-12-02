@@ -1163,10 +1163,13 @@ func PacketTimeSort(pkts []*packet.Packet) {
 
 // Dumper writes packets to a pcap file (gzip compressed if .gz)
 type Dumper struct {
-	f  *os.File
-	gz *gzip.Writer
-	bw *bufio.Writer
-	w  *pcapgo.Writer
+	f    *os.File
+	gz   *gzip.Writer
+	bw   *bufio.Writer
+	w    *pcapgo.Writer
+	link int
+	// tlsSeq is the next TCP sequence of each decrypted TLS flow written
+	tlsSeq map[string]uint32
 }
 
 // OpenDumper creates a pcap file for writing
@@ -1175,7 +1178,7 @@ func OpenDumper(path string, link int) (*Dumper, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Dumper{f: f}
+	d := &Dumper{f: f, link: link, tlsSeq: map[string]uint32{}}
 	var w io.Writer = f
 	if strings.HasSuffix(path, ".gz") {
 		d.gz = gzip.NewWriter(f)
@@ -1195,6 +1198,10 @@ func (d *Dumper) WritePacket(pkt *packet.Packet) {
 	if d == nil || pkt == nil {
 		return
 	}
+	if pkt.Type == packet.SIPTLS && d.writeDecrypted(pkt) {
+		d.Flush()
+		return
+	}
 	for _, f := range pkt.Frames {
 		if f.Data == nil {
 			continue
@@ -1206,6 +1213,41 @@ func (d *Dumper) WritePacket(pkt *packet.Packet) {
 		_ = d.w.WritePacket(ci, f.Data)
 	}
 	d.Flush()
+}
+
+// writeDecrypted writes a SIP message decrypted from TLS as plain TCP with
+// the same addresses. The TLS records can't be decrypted again from a file
+// that only holds the packets of the SIP messages (without the handshake),
+// so this keeps saved files readable (sngrep #220). Returns false when the
+// file link type has no fake link header available.
+func (d *Dumper) writeDecrypted(pkt *packet.Packet) bool {
+	var hdr []byte
+	switch d.link {
+	case dltEN10MB:
+		hdr = ethHeader(pkt.Src, pkt.Dst)
+	case dltLinuxSLL:
+		hdr = make([]byte, 16)
+		hdr[1] = 4 // sent by us
+		hdr[3] = 1 // ARPHRD_ETHER
+		proto := uint16(0x0800)
+		if isIPv6Pair(pkt.Src, pkt.Dst) {
+			proto = 0x86dd
+		}
+		binary.BigEndian.PutUint16(hdr[14:], proto)
+	case dltRaw, dltRawAlt, ltRaw:
+	default:
+		return false
+	}
+	key := pkt.Src.String() + ">" + pkt.Dst.String()
+	seq, ok := d.tlsSeq[key]
+	if !ok {
+		seq = 1
+	}
+	d.tlsSeq[key] = seq + uint32(len(pkt.Payload))
+	frame := append(hdr, buildIP(packet.ProtoTCP, seq, pkt.Payload, pkt.Src, pkt.Dst)...)
+	ci := gopacket.CaptureInfo{Timestamp: pkt.Time(), CaptureLength: len(frame), Length: len(frame)}
+	_ = d.w.WritePacket(ci, frame)
+	return true
 }
 
 // Flush flushes buffered data to disk
