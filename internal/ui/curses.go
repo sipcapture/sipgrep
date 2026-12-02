@@ -26,6 +26,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -635,7 +636,39 @@ func popOverlay(w *Window) {
 
 // Init initializes the terminal
 // newScreen creates the terminal screen (replaced by tests)
-var newScreen = tcell.NewScreen
+var newScreen = terminalScreen
+
+// legacyTerm reports terminal types that today's terminal emulators only
+// claim for compatibility: their terminfo entries have padding delays
+// (the interface stalls drawing them) and lack keys like Home and End
+// (their escape sequences were read as Esc, asking to quit)
+func legacyTerm(term string) bool {
+	for _, p := range []string{"vt52", "vt100", "vt102", "vt200", "vt220", "vt320", "vt400", "vt420"} {
+		if term == p || strings.HasPrefix(term, p+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+// terminalScreen creates the screen for the TERM terminal type, falling
+// back to xterm for legacy and unknown types
+func terminalScreen() (tcell.Screen, error) {
+	term := os.Getenv("TERM")
+	if term == "dumb" {
+		return nil, fmt.Errorf("terminal %q can't display the interface (use -N, or set TERM)", term)
+	}
+	if term == "" || legacyTerm(term) {
+		os.Setenv("TERM", "xterm")
+	}
+	s, err := tcell.NewScreen()
+	if err != nil && term != "" && !legacyTerm(term) {
+		// Unknown terminal type: most emulators understand xterm
+		os.Setenv("TERM", "xterm")
+		s, err = tcell.NewScreen()
+	}
+	return s, err
+}
 
 func cursesInit() error {
 	s, err := newScreen()
