@@ -21,6 +21,7 @@
 package capture
 
 import (
+	"encoding/binary"
 	"math"
 	"strings"
 
@@ -74,4 +75,50 @@ func compileGoBPF(link int, expr string) (bpfMatcher, error) {
 		return nil, err
 	}
 	return goMatcher{m}, nil
+}
+
+// cookedFrame turns a frame of a datalink type into a Linux cooked one.
+// Returns nil for frames that aren't IP or ARP.
+func cookedFrame(link int, data []byte, wire int) ([]byte, int) {
+	var (
+		hl     int
+		proto  uint16
+		hatype uint16 = 0xffff
+		addr   []byte
+	)
+	switch link {
+	case dltEN10MB:
+		if len(data) < 14 {
+			return nil, 0
+		}
+		hatype, addr = 1, data[6:12]
+		hl, proto = 14, binary.BigEndian.Uint16(data[12:])
+		for (proto == 0x8100 || proto == 0x88a8 || proto == 0x9100) && len(data) >= hl+4 {
+			proto = binary.BigEndian.Uint16(data[hl+2:])
+			hl += 4
+		}
+	default:
+		hl = DatalinkSize(link)
+		if link == dltNull || link == dltLoop {
+			hatype = 772 // ARPHRD_LOOPBACK
+		}
+		if hl < 0 || len(data) <= hl {
+			return nil, 0
+		}
+		switch data[hl] >> 4 {
+		case 4:
+			proto = 0x0800
+		case 6:
+			proto = 0x86dd
+		default:
+			return nil, 0
+		}
+	}
+	out := make([]byte, 16+len(data)-hl)
+	binary.BigEndian.PutUint16(out[2:], hatype)
+	binary.BigEndian.PutUint16(out[4:], uint16(len(addr)))
+	copy(out[6:14], addr)
+	binary.BigEndian.PutUint16(out[14:], proto)
+	copy(out[16:], data[hl:])
+	return out, wire - hl + 16
 }
