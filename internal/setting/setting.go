@@ -151,6 +151,11 @@ const (
 	CRUTF8
 	CaptureOutSize
 	CaptureOutFiles
+	ThemeFg
+	ThemeBg
+	ThemeBarFg
+	ThemeAccent
+	ThemeBar
 	Count
 )
 
@@ -241,6 +246,11 @@ var settings = []Setting{
 	{CRUTF8, "cr.utf8", FmtEnum, On, enumOnOff},
 	{CaptureOutSize, "capture.outsize", FmtString, "", nil},
 	{CaptureOutFiles, "capture.outfiles", FmtNumber, "0", nil},
+	{ThemeFg, "theme.fg", FmtString, "", nil},
+	{ThemeBg, "theme.bg", FmtString, "", nil},
+	{ThemeBarFg, "theme.barfg", FmtString, "", nil},
+	{ThemeAccent, "theme.accent", FmtString, "", nil},
+	{ThemeBar, "theme.bar", FmtString, "", nil},
 }
 
 // ByID returns the setting with the given id (nil if not found)

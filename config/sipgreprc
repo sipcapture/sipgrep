@@ -11,6 +11,18 @@
 ## colors and use the terminal background)
 # set theme modern
 
+## Custom colors, on top of the theme: a palette number (0-255), a color
+## name (red, darkorange, default...) or #rrggbb (true color terminals)
+## theme.fg/theme.bg: text and background; theme.barfg: text of the title,
+## selection and help bars; theme.accent: the 8 text colors (black, red,
+## green, yellow, blue, magenta, cyan, white slots, comma separated, empty
+## keeps the theme color); theme.bar: the 8 bar background colors
+# set theme.fg 252
+# set theme.bg 234
+# set theme.barfg 255
+# set theme.accent 234,203,114,221,75,176,80,255
+# set theme.bar 234,131,65,136,61,96,31,250
+
 ## Use default foreground and background colors of your terminal
 # set background default
 ## Disable syntax highlighting
