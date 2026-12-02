@@ -88,6 +88,9 @@ func settingsEntries() []*settingsEntry {
 		e(3, setting.EEPListenPort, "Listen EEP packet port ...................."),
 		e(3, setting.EEPListenPass, "EEP server password ......................."),
 		e(3, setting.EEPListenUUID, "EEP server expects UUID (Asterisk) ........"),
+		e(1, setting.RTPParse, "Parse RTP and RTCP ........................"),
+		e(1, setting.RTPPortMatch, "Match RTP by port only (NAT/DMZ) .........."),
+		e(1, setting.SIPMaxTransactions, "Max transactions per dialog (0 = all) ....."),
 	}
 }
 
