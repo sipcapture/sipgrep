@@ -112,6 +112,27 @@ func openLive(dev string, bufferMB int) (liveHandle, int, error) {
 	return h, link, nil
 }
 
+// openAny opens every interface that is up
+func openAny(bufferMB int) (liveHandle, int, error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, 0, fmt.Errorf("Couldn't open device any: %v", err)
+	}
+	var names []string
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp != 0 {
+			names = append(names, iface.Name)
+		}
+	}
+	return openAnyOf(names, func(dev string) (liveHandle, int, error) {
+		h, link, err := openOne(dev, bufferMB)
+		if err != nil {
+			return nil, 0, err
+		}
+		return h, link, nil
+	})
+}
+
 func openOne(dev string, bufferMB int) (*bpfHandle, int, error) {
 	if _, err := net.InterfaceByName(dev); err != nil {
 		return nil, 0, fmt.Errorf("Couldn't open device %s: %v", dev, err)
