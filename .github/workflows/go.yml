@@ -24,19 +24,20 @@ jobs:
           go-version: "1.22"
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev
       - run: go vet -composites=false ./...
+      - run: go vet -composites=false -tags libpcap ./...
+      # default build (AF_PACKET, pure Go filters) and the libpcap build
       - run: go test -race ./...
+      - run: go test -race -tags libpcap ./...
       - run: CGO_ENABLED=0 go build ./cmd/sipgrep
-      # the build without libpcap: tests with the pure Go filter compiler,
-      # the filters it compiles against libpcap's, and live capture with
-      # AF_PACKET on the loopback device (needs root)
-      - run: go test -tags afpacket ./internal/capture/ ./internal/pcapfilter/
+      # the pure Go filter compiler against libpcap's, and live capture
+      # with AF_PACKET on the loopback device (needs root)
       - run: go test -tags pcapcompare ./internal/pcapfilter/
       - run: |
-          go test -c -tags afpacket -o capture.test ./internal/capture/
+          go test -c -o capture.test ./internal/capture/
           sudo ./capture.test -test.run 'AFPacket|RingLayout' -test.v
 
-  # capture with /dev/bpf on macOS without libpcap (the loopback test
-  # needs root)
+  # capture with /dev/bpf on macOS (default) and with libpcap; the
+  # loopback and "any" tests need root
   macos:
     runs-on: macos-latest
     steps:
@@ -46,10 +47,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-      - run: go test -tags nolibpcap ./internal/capture/ ./internal/pcapfilter/
       - run: go test ./internal/capture/ ./internal/pcapfilter/
+      - run: go test -tags libpcap ./internal/capture/ ./internal/pcapfilter/
       - run: |
-          go test -c -tags nolibpcap -o capture.test ./internal/capture/
+          go test -c -o capture.test ./internal/capture/
           sudo ./capture.test -test.run 'BPF' -test.v
 
   # every platform of "make cross" must build (without cgo)
@@ -66,6 +67,21 @@ jobs:
           name: sipgrep-cross
           path: dist/*
 
+  # the static build with libpcap from source still works (not released)
+  static-libpcap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: sudo apt-get update && sudo apt-get install -y flex bison autoconf
+      - run: scripts/build-static.sh sipgrep-libpcap
+      - run: |
+          ! ldd sipgrep-libpcap
+          ./sipgrep-libpcap -V | grep -q 'libpcap live capture'
+
+  # release binaries: the default build, static, no cgo
   static:
     strategy:
       matrix:
@@ -80,11 +96,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-      - run: sudo apt-get update && sudo apt-get install -y flex bison autoconf
-      - run: scripts/build-static.sh dist/sipgrep-linux-${{ matrix.arch }}
+      - run: make BIN=dist/sipgrep-linux-${{ matrix.arch }}
       - name: check the binary is static and works
         run: |
           ! ldd dist/sipgrep-linux-${{ matrix.arch }}
+          dist/sipgrep-linux-${{ matrix.arch }} -V | grep -q 'AF_PACKET live capture'
           dist/sipgrep-linux-${{ matrix.arch }} -V
           dist/sipgrep-linux-${{ matrix.arch }} -F -N -q -I testdata/aaa.pcap -T out.txt
           cmp out.txt testdata/golden/aaa.txt

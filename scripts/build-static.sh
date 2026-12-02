@@ -1,5 +1,7 @@
 #!/bin/sh
-# Build a fully static sipgrep with live capture support.
+# Build a fully static sipgrep with live capture through libpcap. The
+# default build ("make") is static too and captures without libpcap; this
+# one is for libpcap's full filter syntax.
 #
 # libpcap is built from source without dbus, rdma, libnl, bluetooth, usb and
 # remote capture, so the only dependency left is libc, linked statically.
@@ -41,7 +43,7 @@ rm -f "$OUT"
 CGO_ENABLED=1 \
 CGO_CFLAGS="-I$PREFIX/include" \
 CGO_LDFLAGS="-L$PREFIX/lib" \
-go build -trimpath -tags netgo,osusergo \
+go build -trimpath -tags libpcap,netgo,osusergo \
 	-ldflags "-s -w -linkmode external -extldflags -static -X github.com/sipcapture/sipgrep/internal/version.Commit=$VERSION" \
 	-o "$OUT" ./cmd/sipgrep 2>&1 | grep -v -e 'statically linked applications requires at runtime' -e '^# github.com/sipcapture' -e ': in function ' || true
 test -x "$OUT"
