@@ -24,6 +24,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -120,6 +121,24 @@ func ReadOptions(fname string) error {
 	return nil
 }
 
+var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+// expandEnv replaces ${NAME} references with the value of the environment
+// variable NAME. Only the braced form is expanded, and unset variables are
+// kept as written, so a "$" in a value (a regular expression anchor, for
+// example) is never touched.
+func expandEnv(value string) string {
+	if !strings.Contains(value, "${") {
+		return value
+	}
+	return envRef.ReplaceAllStringFunc(value, func(ref string) string {
+		if v, ok := os.LookupEnv(ref[2 : len(ref)-1]); ok {
+			return v
+		}
+		return ref
+	})
+}
+
 // ParseOptionLine handles a single configuration line
 func ParseOptionLine(line string) {
 	if len(line) == 0 || line[0] == '#' {
@@ -139,6 +158,7 @@ func ParseOptionLine(line string) {
 	if i := strings.IndexByte(value, '\t'); i >= 0 {
 		value = value[:i]
 	}
+	value = expandEnv(value)
 	if value == "" {
 		return
 	}

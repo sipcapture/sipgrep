@@ -107,6 +107,27 @@ Bug fixes and improvements:
   be fixed; CSV export always escapes values starting with `= + - @`.
 - **Call flow**: RFC4733 event arrows are filtered with their stream state.
 - The interface leaves the terminal in a clean state on SIGTERM and SIGHUP.
+- **Live capture**: the `any` device (the default) is opened without
+  promiscuous mode; libpcap only warns that `any` can't be promiscuous,
+  but gopacket fails on any warning. `-B` values of 2048 MB and more are
+  capped instead of overflowing.
+- **Big segments**: frames and reassembled TCP payloads up to the snaplen
+  are handled, and the 64 KB SIP size limit applies to each message, so
+  GRO/loopback segments with many messages and SIP messages over 10 KB are
+  parsed (sngrep drops anything over 20 KB per frame and 10 KB per
+  segment).
+- **Several `-I` files** are read in time order by one reader (sngrep
+  reads them in parallel, mixing and losing messages).
+- **BPF filters** also accept non-first IP fragments, so `port 5060` does
+  not break reassembly.
+- **SIP parsing**: bare LF line endings and whitespace before the header
+  colon are accepted; all X-Call-ID headers relate a call.
+- **Saving TLS** (`-O`, F2): decrypted messages are written as plain TCP,
+  so the file can be read again.
+- `-L` can be combined with `-I`; `${NAME}` in configuration values is
+  replaced by the environment variable; the settings dialog has the call
+  list PgUp/PgDown step; `-V` shows the git revision of `go build`.
+- **TERM**: vt100/vt220 style, empty and unknown terminal types use xterm.
 - Configuration: `$SIPGREPRC`, `~/.sipgreprc` and `/etc/sipgreprc` are read,
   falling back to the sngrep names (`$SNGREPRC`, `~/.sngreprc`,
   `/etc/sngreprc`) so existing configurations keep working.

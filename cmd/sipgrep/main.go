@@ -141,6 +141,7 @@ func run(args []string) int {
 		matchInsensitive, matchInvert bool
 		noInterface, quiet, mediaOnly bool
 		infiles, indevices            []string
+		eepListenArg                  bool
 	)
 	for _, o := range opts {
 		switch o.Opt {
@@ -213,6 +214,7 @@ func run(args []string) int {
 		case 'P':
 			setting.SetValue(setting.CaptureESP, setting.On)
 		case 'L':
+			eepListenArg = true
 			if err := capture.EEPSetServerURL(o.Arg); err != nil {
 				fmt.Fprintf(os.Stderr, "Invalid EEP listen url %s\n", o.Arg)
 				return 1
@@ -251,8 +253,8 @@ func run(args []string) int {
 	sip.Init(limit, onlyCalls, noIncomplete)
 	capture.Init(limit, rtpCapture, rotate, bufferSize)
 
-	// Don't listen HEP when reading files
-	if len(infiles) != 0 {
+	// Don't listen HEP when reading files, unless -L asks for both
+	if len(infiles) != 0 && !eepListenArg {
 		setting.SetValue(setting.EEPListen, setting.Off)
 	}
 	if err := capture.EEPInit(); err != nil {

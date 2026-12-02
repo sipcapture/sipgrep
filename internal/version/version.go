@@ -21,9 +21,38 @@
 // Package version holds the program version information
 package version
 
+import "runtime/debug"
+
 // Version information (Commit can be set with -ldflags "-X ...")
 var (
 	Package = "sipgrep"
 	Version = "3.0.0"
 	Commit  = "unknown"
 )
+
+func init() {
+	if Commit != "unknown" {
+		return
+	}
+	// Without -ldflags, use the revision that "go build" records from git
+	if info, ok := debug.ReadBuildInfo(); ok {
+		var rev, modified string
+		for _, s := range info.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				rev = s.Value
+			case "vcs.modified":
+				modified = s.Value
+			}
+		}
+		if len(rev) > 12 {
+			rev = rev[:12]
+		}
+		if rev != "" {
+			Commit = rev
+			if modified == "true" {
+				Commit += "-dirty"
+			}
+		}
+	}
+}

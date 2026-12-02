@@ -49,7 +49,11 @@ import (
 
 // Capture limits
 const (
-	MaxCaptureLen   = 20480
+	// MaxCaptureLen is the biggest frame or reassembled payload handled.
+	// It matches the snaplen: with GRO/LRO or on loopback a captured TCP
+	// segment can be much bigger than the MTU (sngrep uses 20480 and drops
+	// those segments with all the SIP messages they hold).
+	MaxCaptureLen   = MaximumSnaplen
 	MaximumSnaplen  = 262144
 	maxPendingReasm = 1024
 )
@@ -236,14 +240,23 @@ func Offline(infile string) error {
 	return nil
 }
 
-func readLoop(s *Source) {
+// frame is a packet read from a source with its link layer type
+type frame struct {
+	data         []byte
+	ci           gopacket.CaptureInfo
+	link, linkHL int
+}
+
+// readFrame returns the next packet of the source that passes its BPF
+// filter. Returns false at the end of the source or when it is closed.
+func (s *Source) readFrame() (frame, bool) {
 	for {
 		data, ci, err := s.reader.ReadPacketData()
 		if err != nil {
 			if isTimeout(err) {
 				select {
 				case <-s.done:
-					return
+					return frame{}, false
 				default:
 				}
 				continue
@@ -251,11 +264,11 @@ func readLoop(s *Source) {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 				s.lastErr = err.Error()
 			}
-			return
+			return frame{}, false
 		}
 		select {
 		case <-s.done:
-			return
+			return frame{}, false
 		default:
 		}
 		if s.bpf != nil && !s.bpf.Matches(ci, data) {
@@ -270,21 +283,90 @@ func readLoop(s *Source) {
 				}
 			}
 		}
-		hdr := packet.CaptureInfo{Timestamp: ci.Timestamp, CapLen: ci.CaptureLength, Len: ci.Length}
-		s.parsePacket(hdr, data, link, linkHL)
+		return frame{data: data, ci: ci, link: link, linkHL: linkHL}, true
 	}
 }
 
-// LaunchThreads starts reading from all sources
+func (s *Source) parseFrame(f frame) {
+	hdr := packet.CaptureInfo{Timestamp: f.ci.Timestamp, CapLen: f.ci.CaptureLength, Len: f.ci.Length}
+	s.parsePacket(hdr, f.data, f.link, f.linkHL)
+}
+
+func readLoop(s *Source) {
+	for {
+		f, ok := s.readFrame()
+		if !ok {
+			return
+		}
+		s.parseFrame(f)
+	}
+}
+
+// mergeLoop reads several capture files in one goroutine, always parsing
+// the oldest pending packet first, so their packets are processed in time
+// order (reading them in parallel mixes and loses messages of a dialog
+// split between files)
+func mergeLoop(srcs []*Source) {
+	heads := make([]*frame, len(srcs))
+	next := func(i int) {
+		if f, ok := srcs[i].readFrame(); ok {
+			heads[i] = &f
+		} else {
+			heads[i] = nil
+			srcs[i].running.Store(false)
+		}
+	}
+	for i := range srcs {
+		next(i)
+	}
+	for {
+		cur := -1
+		for i, h := range heads {
+			if h != nil && (cur < 0 || h.ci.Timestamp.Before(heads[cur].ci.Timestamp)) {
+				cur = i
+			}
+		}
+		if cur < 0 {
+			return
+		}
+		srcs[cur].parseFrame(*heads[cur])
+		next(cur)
+	}
+}
+
+// LaunchThreads starts reading from all sources. Capture files are read
+// together in time order; devices and HEP sockets get a goroutine each.
 func LaunchThreads() error {
 	sourcesLock.Lock()
 	defer sourcesLock.Unlock()
+	var files []*Source
 	for _, s := range cfg.sources {
+		if s.infile != "" && s.reader != nil {
+			files = append(files, s)
+		}
+	}
+	for _, s := range cfg.sources {
+		if len(files) > 1 && s.infile != "" && s.reader != nil {
+			continue
+		}
 		s.running.Store(true)
 		go func(s *Source) {
 			defer s.running.Store(false)
 			s.run(s)
 		}(s)
+	}
+	if len(files) > 1 {
+		for _, s := range files {
+			s.running.Store(true)
+		}
+		go func() {
+			defer func() {
+				for _, s := range files {
+					s.running.Store(false)
+				}
+			}()
+			mergeLoop(files)
+		}()
 	}
 	return nil
 }
@@ -884,12 +966,19 @@ func SetBPFFilter(filter string) error {
 			continue
 		}
 		if s.live != nil {
-			if err := s.live.SetBPFFilter(filter); err != nil {
+			err := s.live.SetBPFFilter(withFragments(filter))
+			if err != nil {
+				err = s.live.SetBPFFilter(filter)
+			}
+			if err != nil {
 				return err
 			}
 			continue
 		}
-		m, err := compileBPF(s.link, filter)
+		m, err := compileBPF(s.link, withFragments(filter))
+		if err != nil {
+			m, err = compileBPF(s.link, filter)
+		}
 		if err != nil {
 			return err
 		}
@@ -897,6 +986,16 @@ func SetBPFFilter(filter string) error {
 	}
 	cfg.filter = filter
 	return nil
+}
+
+// withFragments extends a BPF filter so it also accepts the IPv4 and IPv6
+// fragments after the first one. They have no transport header, so a
+// filter like "port 5060" drops them and the message can't be reassembled.
+func withFragments(filter string) string {
+	if strings.TrimSpace(filter) == "" {
+		return filter
+	}
+	return "(" + filter + ") or (ip[6:2] & 0x1fff != 0) or (ip6[6] = 44)"
 }
 
 // BPFFilter returns the current BPF filter
@@ -1064,10 +1163,13 @@ func PacketTimeSort(pkts []*packet.Packet) {
 
 // Dumper writes packets to a pcap file (gzip compressed if .gz)
 type Dumper struct {
-	f  *os.File
-	gz *gzip.Writer
-	bw *bufio.Writer
-	w  *pcapgo.Writer
+	f    *os.File
+	gz   *gzip.Writer
+	bw   *bufio.Writer
+	w    *pcapgo.Writer
+	link int
+	// tlsSeq is the next TCP sequence of each decrypted TLS flow written
+	tlsSeq map[string]uint32
 }
 
 // OpenDumper creates a pcap file for writing
@@ -1076,7 +1178,7 @@ func OpenDumper(path string, link int) (*Dumper, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Dumper{f: f}
+	d := &Dumper{f: f, link: link, tlsSeq: map[string]uint32{}}
 	var w io.Writer = f
 	if strings.HasSuffix(path, ".gz") {
 		d.gz = gzip.NewWriter(f)
@@ -1096,6 +1198,10 @@ func (d *Dumper) WritePacket(pkt *packet.Packet) {
 	if d == nil || pkt == nil {
 		return
 	}
+	if pkt.Type == packet.SIPTLS && d.writeDecrypted(pkt) {
+		d.Flush()
+		return
+	}
 	for _, f := range pkt.Frames {
 		if f.Data == nil {
 			continue
@@ -1107,6 +1213,41 @@ func (d *Dumper) WritePacket(pkt *packet.Packet) {
 		_ = d.w.WritePacket(ci, f.Data)
 	}
 	d.Flush()
+}
+
+// writeDecrypted writes a SIP message decrypted from TLS as plain TCP with
+// the same addresses. The TLS records can't be decrypted again from a file
+// that only holds the packets of the SIP messages (without the handshake),
+// so this keeps saved files readable (sngrep #220). Returns false when the
+// file link type has no fake link header available.
+func (d *Dumper) writeDecrypted(pkt *packet.Packet) bool {
+	var hdr []byte
+	switch d.link {
+	case dltEN10MB:
+		hdr = ethHeader(pkt.Src, pkt.Dst)
+	case dltLinuxSLL:
+		hdr = make([]byte, 16)
+		hdr[1] = 4 // sent by us
+		hdr[3] = 1 // ARPHRD_ETHER
+		proto := uint16(0x0800)
+		if isIPv6Pair(pkt.Src, pkt.Dst) {
+			proto = 0x86dd
+		}
+		binary.BigEndian.PutUint16(hdr[14:], proto)
+	case dltRaw, dltRawAlt, ltRaw:
+	default:
+		return false
+	}
+	key := pkt.Src.String() + ">" + pkt.Dst.String()
+	seq, ok := d.tlsSeq[key]
+	if !ok {
+		seq = 1
+	}
+	d.tlsSeq[key] = seq + uint32(len(pkt.Payload))
+	frame := append(hdr, buildIP(packet.ProtoTCP, seq, pkt.Payload, pkt.Src, pkt.Dst)...)
+	ci := gopacket.CaptureInfo{Timestamp: pkt.Time(), CaptureLength: len(frame), Length: len(frame)}
+	_ = d.w.WritePacket(ci, frame)
+	return true
 }
 
 // Flush flushes buffered data to disk
