@@ -137,7 +137,11 @@ jobs:
 
   release:
     if: github.event_name == 'release' && (startsWith(github.event.release.tag_name, '3.0') || startsWith(github.event.release.tag_name, 'v3.0'))
-    needs: [test, static]
+    # cross is needed too: the release takes every artifact of the run, so
+    # without it the cross binaries would be attached only when cross
+    # happened to finish first (its linux-amd64/arm64 are the same build as
+    # static's)
+    needs: [test, static, cross]
     runs-on: ubuntu-latest
     permissions:
       contents: write
