@@ -18,12 +18,17 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build cgo && (libpcap || !(linux || darwin || freebsd || openbsd || netbsd || dragonfly))
+//go:build (libpcap || !(linux || darwin || freebsd || openbsd || netbsd || dragonfly)) && ((cgo && !windows) || (windows && (amd64 || 386)))
 
 // Live capture with libpcap: with -tags libpcap, and by default on the
 // systems without a capture of our own (Windows with Npcap, Solaris,
 // illumos). Linux uses AF_PACKET (live_afpacket_linux.go), macOS and the
 // BSDs /dev/bpf (live_bpf_bsd.go).
+//
+// On Windows gopacket needs no cgo: it loads Npcap's wpcap.dll at run time
+// (live_pcap_windows.go), so the binary is built with CGO_ENABLED=0 and
+// needs only Npcap installed to capture. Elsewhere it links libpcap with
+// cgo (live_pcap_cgo.go).
 
 package capture
 
@@ -38,7 +43,26 @@ import (
 	"github.com/google/gopacket/pcap"
 )
 
-func openLive(dev string, bufferMB int) (*pcapHandle, int, error) {
+// errTimeout is what a read returns when no packet came within the
+// timeout (also returned by the merged "any" device on Windows)
+var errTimeout error = pcap.NextErrorTimeoutExpired
+
+func openLive(dev string, bufferMB int) (liveHandle, int, error) {
+	if err := loadPcap(); err != nil {
+		return nil, 0, fmt.Errorf("Couldn't open device %s: %v", dev, err)
+	}
+	if h, link, ok, err := openSpecial(dev, bufferMB); ok {
+		return h, link, err
+	}
+	h, link, err := openPcap(dev, bufferMB)
+	if err != nil {
+		return nil, 0, err
+	}
+	return h, link, nil
+}
+
+// openPcap opens a capture device with libpcap
+func openPcap(dev string, bufferMB int) (*pcapHandle, int, error) {
 	// The "any" device can't be set in promiscuous mode: libpcap only
 	// returns a warning for it (PCAP_WARNING_PROMISC_NOTSUP), but gopacket
 	// handles every activation warning as an error. Don't ask for it there,
@@ -120,22 +144,11 @@ func isTimeout(err error) bool {
 	return errors.Is(err, pcap.NextErrorTimeoutExpired)
 }
 
+// compileBPF compiles the filter of capture files with libpcap, or without
+// it when it can't be loaded (Windows without Npcap)
 func compileBPF(link int, expr string) (bpfMatcher, error) {
+	if loadPcap() != nil {
+		return compileGoBPF(link, expr)
+	}
 	return pcap.NewBPF(layers.LinkType(link), MaximumSnaplen, expr)
 }
-
-// Devices returns the list of capture devices
-func Devices() ([]string, error) {
-	devs, err := pcap.FindAllDevs()
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, d := range devs {
-		names = append(names, d.Name)
-	}
-	return names, nil
-}
-
-// Features returns the optional features compiled in
-func Features() string { return " * Compiled with libpcap live capture support.\n" }

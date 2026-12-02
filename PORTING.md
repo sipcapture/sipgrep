@@ -240,8 +240,10 @@ Known differences and limitations:
   proto, vlan, less/greater and packet data arithmetic but not gateway,
   broadcast, multicast, mpls, pppoe, geneve, vxlan and the wlan/fddi/tr
   qualifiers. `-tags libpcap` (with cgo) uses libpcap instead, and is the
-  default on Solaris, illumos and Windows; without cgo they read capture
-  files and HEP only.
+  default on Solaris and illumos; without cgo they read capture files and
+  HEP only. Windows amd64/386 capture with Npcap without cgo: gopacket
+  loads wpcap.dll at run time, `any` merges the adapters (live_any.go) and
+  devices can be named by their Windows name or IP (live_pcap_windows.go).
   `scripts/build-static.sh` builds a minimal libpcap from source and links a
   fully static binary with libpcap.
 - Box drawing uses Unicode characters, so it looks the same on every
