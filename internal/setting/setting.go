@@ -140,6 +140,7 @@ const (
 	EEPListenPort
 	EEPListenPass
 	EEPListenUUID
+	CaptureKeylog
 	Count
 )
 
@@ -219,6 +220,7 @@ var settings = []Setting{
 	{EEPListenPort, "eep.listen.port", FmtNumber, "9060", nil},
 	{EEPListenPass, "eep.listen.pass", FmtString, "", nil},
 	{EEPListenUUID, "eep.listen.uuid", FmtEnum, Off, enumOnOff},
+	{CaptureKeylog, "capture.keylog", FmtString, "", nil},
 }
 
 // ByID returns the setting with the given id (nil if not found)

@@ -42,7 +42,7 @@ import (
 
 func usage() {
 	fmt.Printf("Usage: %s [-hVcivNqrmDFtPRE] [-IO pcap_dump] [-d dev] [-l limit] [-B buffer]"+
-		" [-k keyfile] [-f config_file] [-T text_file] [-e host:port] [-LH capture_url]"+
+		" [-k keyfile] [--keylog keylog_file] [-f config_file] [-T text_file] [-e host:port] [-LH capture_url]"+
 		" [<match expression>] [<bpf filter>]\n\n"+
 		"    -h --help\t\t This usage\n"+
 		"    -V --version\t Version information\n"+
@@ -70,6 +70,8 @@ func usage() {
 		"    -L --eep-listen\t Listen for encapsulated packets (udp:X.X.X.X:XXXX or tcp:X.X.X.X:XXXX)\n"+
 		"    -E --eep-parse\t Enable EEP parsing in captured packets\n"+
 		"    -k --keyfile\t RSA private keyfile to decrypt captured packets\n"+
+		"    --keylog\t\t TLS key log file (SSLKEYLOGFILE format) to decrypt TLS 1.0-1.3,\n"+
+		"            \t\t including (EC)DHE key exchange\n"+
 		"\n", version.Package)
 }
 
@@ -80,7 +82,7 @@ func printVersion() {
 		"License GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html>.\n"+
 		"This is free software: you are free to change and redistribute it.\n"+
 		"There is NO WARRANTY, to the extent permitted by law.\n"+
-		" * Compiled with TLS decryption support (RSA key exchange).\n"+
+		" * Compiled with TLS decryption support (RSA private key, TLS 1.0-1.3 key log).\n"+
 		" * Compiled with Wide-character support.\n"+
 		" * Compiled with Go regular expressions support.\n"+
 		" * Compiled with IPv6 support.\n"+
@@ -100,7 +102,11 @@ var longOpts = []getopt.LongOption{
 	{"no-config", false, 'F'}, {"text", true, 'T'}, {"telephone-event", false, 't'},
 	{"esp", false, 'P'}, {"eep-listen", true, 'L'}, {"eep-send", true, 'H'},
 	{"eep-parse", false, 'E'}, {"quiet", false, 'q'},
+	{"keylog", true, optKeylog},
 }
+
+// optKeylog is the id of --keylog, which has no short option
+const optKeylog = 0x10000
 
 const shortOpts = "hVd:I:O:B:pqtW:k:crme:l:ivNqDL:H:ERf:FT:tP"
 
@@ -131,6 +137,7 @@ func run(args []string) int {
 	outfile := setting.Value(setting.CaptureOutfile)
 	bufferSize := setting.IntValue(setting.CaptureBuffer)
 	keyfile := setting.Value(setting.CaptureKeyfile)
+	keylog := setting.Value(setting.CaptureKeylog)
 	limit := setting.IntValue(setting.CaptureLimit)
 	onlyCalls := setting.Enabled(setting.SIPCalls)
 	noIncomplete := setting.Enabled(setting.SIPNoIncomplete)
@@ -226,6 +233,8 @@ func run(args []string) int {
 			}
 		case 'E':
 			setting.SetValue(setting.CaptureEEP, setting.On)
+		case optKeylog:
+			keylog = o.Arg
 		}
 	}
 
@@ -237,6 +246,12 @@ func run(args []string) int {
 	if keyfile != "" {
 		if err := capture.TLSCheckKeyfile(keyfile); err != nil {
 			fmt.Fprintf(os.Stderr, "%s does not contain a valid RSA private key.\n", keyfile)
+			return 1
+		}
+	}
+	if keylog != "" {
+		if err := capture.TLSCheckKeylog(keylog); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 	}

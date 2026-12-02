@@ -216,7 +216,8 @@ func Offline(infile string) error {
 	}
 	peek, _ := r.(*bufio.Reader).Peek(4)
 	if len(peek) == 4 && binary.LittleEndian.Uint32(peek) == 0x0A0D0D0A {
-		ng, err := pcapgo.NewNgReader(r, pcapgo.DefaultNgReaderOptions)
+		// TLS secrets embedded in the file are added to the key log
+		ng, err := pcapgo.NewNgReader(newNgSecretsReader(r), pcapgo.DefaultNgReaderOptions)
 		if err != nil {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
@@ -465,7 +466,7 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 		if pkt = s.reasmTCP(pkt, seq, flags, len(payload)); pkt == nil {
 			return
 		}
-		if cfg.keyfile != "" {
+		if tlsEnabled() {
 			tlsProcessSegment(pkt, flags)
 		}
 		wsCheckPacket(pkt)
