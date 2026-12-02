@@ -34,7 +34,7 @@ import (
 
 // Limits
 const (
-	MaxSIPPayload         = 10240
+	MaxSIPPayload         = 65536
 	MaxCallIDSize         = 1024
 	MaxXCallIDSize        = 1024
 	CallActiveGraceSecs   = 60
@@ -184,7 +184,7 @@ func cstr(b []byte) string {
 // truncated to the first message.
 func ValidatePacket(pkt *packet.Packet) int {
 	plen := len(pkt.Payload)
-	if plen == 0 || plen > MaxSIPPayload {
+	if plen == 0 {
 		return ValidateNotSIP
 	}
 	payload := cstr(pkt.Payload)
@@ -193,6 +193,9 @@ func ValidatePacket(pkt *packet.Packet) int {
 	}
 	cl, ok := submatch(calls.regCL, payload, 2)
 	if !ok {
+		if plen > MaxSIPPayload {
+			return ValidateNotSIP
+		}
 		return ValidatePartialSIP
 	}
 	if len(cl) > maxContentLengthDigit {
@@ -201,10 +204,18 @@ func ValidatePacket(pkt *packet.Packet) int {
 	contentLen, _ := strconv.Atoi(cl)
 	sep := strings.Index(payload, "\r\n\r\n")
 	if sep < 0 {
+		if plen > MaxSIPPayload {
+			return ValidateNotSIP
+		}
 		return ValidatePartialSIP
 	}
 	bodyStart := sep + 4
 	bodyLen := len(payload) - bodyStart
+	// The size limit applies to each SIP message, not to the whole
+	// segment that may hold many of them
+	if bodyStart+contentLen > MaxSIPPayload {
+		return ValidateNotSIP
+	}
 	if contentLen > bodyLen {
 		return ValidatePartialSIP
 	}
