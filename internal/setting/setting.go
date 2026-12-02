@@ -156,6 +156,7 @@ const (
 	ThemeBarFg
 	ThemeAccent
 	ThemeBar
+	CaptureUploadCmd
 	Count
 )
 
@@ -251,6 +252,7 @@ var settings = []Setting{
 	{ThemeBarFg, "theme.barfg", FmtString, "", nil},
 	{ThemeAccent, "theme.accent", FmtString, "", nil},
 	{ThemeBar, "theme.bar", FmtString, "", nil},
+	{CaptureUploadCmd, "capture.uploadcmd", FmtString, "", nil},
 }
 
 // ByID returns the setting with the given id (nil if not found)

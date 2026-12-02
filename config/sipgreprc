@@ -35,6 +35,12 @@
 ## Uncomment to configure packet count capture limit (can't be disabled)
 # set capture.limit 50000
 
+## Command run after a file is saved with F2 and after each rotation of the
+## -O file, to upload it (CloudShark, HTTP storage, scp...). %f is the file
+## path; without %f the path is added at the end
+# set capture.uploadcmd curl -sS -F file=@%f https://example.com/upload
+# set capture.uploadcmd scp %f archive:/srv/pcap/
+
 ## Default capture keyfile for TLS transport
 # set capture.keyfile /etc/ssl/key.pem
 
