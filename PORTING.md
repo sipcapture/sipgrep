@@ -152,6 +152,22 @@ Bug fixes and improvements:
   falling back to the sngrep names (`$SNGREPRC`, `~/.sngreprc`,
   `/etc/sngreprc`) so existing configurations keep working.
 
+Open sngrep pull requests (checked 2026-12-02), all covered in 3.0:
+
+- #596 gzip pcap through funopen: Go reads `.pcap.gz` natively on every OS.
+- #564 several VLAN tags (QinQ): any number of 802.1Q/802.1ad tags is
+  skipped (`testdata/vlan.pcap`).
+- #539 environment variables in the config: `${NAME}` is expanded in every
+  `set` and `alias` value, not only `savepath`
+  (`internal/setting/options_test.go`).
+- #133 RTP streams from SDP: a media-level `c=` and `a=rtcp:` apply to the
+  stream of their `m=` line; retransmissions don't create streams.
+- #130 RTP arrow direction: arrows go from the real source to the real
+  destination of the stream.
+- #97 h/l in confirmation dialogs: dialogs use the key bindings, where
+  h/l are left/right.
+- #90 README year: not applicable.
+
 Features requested in sngrep issues:
 
 - **Header columns** (#167): `hdr:Name` shows any SIP header in the call
