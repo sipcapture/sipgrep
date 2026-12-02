@@ -59,18 +59,20 @@ scripts/build-static.sh                 # writes ./sipgrep
 Host and protocol names in BPF filters (`host example.com`) go through glibc
 NSS, which may not work in a static binary on other systems, so use IP
 addresses and numbers in filters.
-The CI builds static binaries for linux amd64 and arm64 on every push and
-attaches them to releases for `v3.*` tags.
+The CI builds static binaries for linux amd64 and arm64 on every push.
 
 ### deb and rpm packages
 
 `scripts/build-packages.sh <binary> <amd64|arm64> [outdir]` wraps a binary
 into `.deb` and `.rpm` packages (needs `dpkg-deb` and `rpmbuild`). They install
 `/usr/bin/sipgrep` and `/etc/sipgreprc` and have no runtime dependencies,
-since the binary is static. The CI builds them from the static binaries for
-amd64 and arm64 on every push to `3.0` (snapshot versions such as
-`3.0.0-0.git20261202220141.9b6eeac`, artifacts `sipgrep-packages-<arch>`), and
-for a `v3.x.y` tag builds `3.x.y-1` and attaches them to the release.
+since the binary is static.
+
+The CI builds the packages for amd64 and arm64 only when a GitHub release or
+pre-release is published with a tag that starts with `3.0` (`3.0.1`,
+`v3.0.1`, `3.0.1-rc1`), and attaches them and the static binaries to that
+release. Tag `3.0.1` gives package version `3.0.1-1`, and `3.0.1-rc1` gives
+`3.0.1~rc1-1`, which sorts below `3.0.1`.
 
 Run the tests with `go test ./...`.
 
