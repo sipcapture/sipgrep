@@ -1292,7 +1292,7 @@ func (d *Dumper) WritePacket(pkt *packet.Packet) {
 	if d == nil || pkt == nil {
 		return
 	}
-	if pkt.Type == packet.SIPTLS && d.writeDecrypted(pkt) {
+	if (pkt.Type == packet.SIPTLS || (pkt.Decrypted && pkt.Proto == packet.ProtoUDP)) && d.writeDecrypted(pkt) {
 		d.Flush()
 		return
 	}
@@ -1310,7 +1310,7 @@ func (d *Dumper) WritePacket(pkt *packet.Packet) {
 }
 
 // writeDecrypted writes a SIP message decrypted from TLS as plain TCP with
-// the same addresses. The TLS records can't be decrypted again from a file
+// the same addresses, and SRTP/SRTCP decrypted with SDES keys as plain UDP. The TLS records can't be decrypted again from a file
 // that only holds the packets of the SIP messages (without the handshake),
 // so this keeps saved files readable (sngrep #220). Returns false when the
 // file link type has no fake link header available.
@@ -1332,13 +1332,19 @@ func (d *Dumper) writeDecrypted(pkt *packet.Packet) bool {
 	default:
 		return false
 	}
-	key := pkt.Src.String() + ">" + pkt.Dst.String()
-	seq, ok := d.tlsSeq[key]
-	if !ok {
-		seq = 1
+	var frame []byte
+	if pkt.Proto == packet.ProtoUDP {
+		// SRTP/SRTCP decrypted with SDES keys
+		frame = append(hdr, buildIP(packet.ProtoUDP, 0, pkt.Payload, pkt.Src, pkt.Dst)...)
+	} else {
+		key := pkt.Src.String() + ">" + pkt.Dst.String()
+		seq, ok := d.tlsSeq[key]
+		if !ok {
+			seq = 1
+		}
+		d.tlsSeq[key] = seq + uint32(len(pkt.Payload))
+		frame = append(hdr, buildIP(packet.ProtoTCP, seq, pkt.Payload, pkt.Src, pkt.Dst)...)
 	}
-	d.tlsSeq[key] = seq + uint32(len(pkt.Payload))
-	frame := append(hdr, buildIP(packet.ProtoTCP, seq, pkt.Payload, pkt.Src, pkt.Dst)...)
 	ci := gopacket.CaptureInfo{Timestamp: pkt.Time(), CaptureLength: len(frame), Length: len(frame)}
 	_ = d.w.WritePacket(ci, frame)
 	return true

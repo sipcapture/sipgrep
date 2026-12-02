@@ -47,6 +47,14 @@ type Media struct {
 	FmtName string
 	Formats []MediaFormat
 	Msg     *Msg
+	// Crypto are the SDES keys of the media (a=crypto)
+	Crypto []*Crypto
+}
+
+// Secure returns true for SRTP media (RTP/SAVP, RTP/SAVPF, UDP/TLS/RTP/SAVP)
+// or media with SDES keys
+func (m *Media) Secure() bool {
+	return m != nil && (len(m.Crypto) > 0 || strings.Contains(strings.ToUpper(m.Proto), "SAVP"))
 }
 
 // IsUDPTL returns true for T.38 fax media sent over UDPTL (m=image)

@@ -199,6 +199,15 @@ Features requested in sngrep issues:
 - **RTP over TCP** (#490): RFC 4571 framed RTP/RTCP on TCP connections of
   streams announced with `TCP/RTP/AVP` in SDP, also when a frame is split
   over segments or a segment holds several frames.
+- **SRTP with SDES keys** (#439): `a=crypto` keys of the SDP (plain SIP,
+  or SIP over TLS decrypted with `--keylog` or the server key) decrypt
+  SRTP and SRTCP: AES_CM_128/192/256 with HMAC_SHA1_80/32 and
+  AEAD_AES_128/256_GCM. The key of each stream is found by its
+  authentication tag. DTMF (RFC 4733) and RTCP reports are read from the
+  decrypted packets, streams are shown as SRTP/SRTCP, and saved files
+  (`-r` with `-O`, F2 with RTP) hold the decrypted RTP as plain UDP.
+  Checked with the libsrtp and RFC 7714 test vectors. DTLS-SRTP keys are
+  not in the SDP and can't be used.
 - **Upload command** (#166): `capture.uploadcmd` runs a shell command
   on each file saved with F2 (the result is shown in the save dialog) and
   on each rotated `-O` file, in the background (the next rotation and
