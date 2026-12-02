@@ -149,6 +149,8 @@ const (
 	CFHideTCPRetrans
 	CFMergeAlias
 	CRUTF8
+	CaptureOutSize
+	CaptureOutFiles
 	Count
 )
 
@@ -237,6 +239,8 @@ var settings = []Setting{
 	{CFHideTCPRetrans, "cf.hidetcpretrans", FmtEnum, On, enumOnOff},
 	{CFMergeAlias, "cf.mergealias", FmtEnum, Off, enumOnOff},
 	{CRUTF8, "cr.utf8", FmtEnum, On, enumOnOff},
+	{CaptureOutSize, "capture.outsize", FmtString, "", nil},
+	{CaptureOutFiles, "capture.outfiles", FmtNumber, "0", nil},
 }
 
 // ByID returns the setting with the given id (nil if not found)

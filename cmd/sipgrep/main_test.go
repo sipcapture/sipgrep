@@ -69,6 +69,7 @@ func TestTextDump(t *testing.T) {
 		{"aaa_bpf", []string{"-I", "aaa.pcap", "host", "200.68.120.81"}},
 		{"aaa_limit", []string{"-I", "aaa.pcap", "-l", "2"}},
 		{"aaa_match_bpf", []string{"-I", "aaa.pcap", "-i", "cancel", "udp", "port", "5060"}},
+		{"aaa_sorted", []string{"--text-sort", "-I", "aaa.pcap"}},
 	}
 	for _, tc := range cases {
 		name := tc.golden + "/" + tc.args[len(tc.args)-1]

@@ -82,22 +82,24 @@ type bpfMatcher interface {
 
 // Source is a capture source (device, file or HEP socket)
 type Source struct {
-	running  atomic.Bool
-	isPcap   bool
-	link     int
-	linkHL   int
-	infile   string
-	device   string
-	reader   packetReader
-	ngReader *pcapgo.NgReader
-	live     liveHandle
-	bpf      bpfMatcher
-	closer   io.Closer
-	run      func(s *Source)
-	ipReasm  []*packet.Packet
-	tcpReasm []*packet.Packet
-	lastErr  string
-	done     chan struct{}
+	running   atomic.Bool
+	isPcap    bool
+	link      int
+	linkHL    int
+	infile    string
+	device    string
+	reader    packetReader
+	ngReader  *pcapgo.NgReader
+	live      liveHandle
+	bpf       bpfMatcher
+	closer    io.Closer
+	run       func(s *Source)
+	ipReasm   []*packet.Packet
+	tcpReasm  []*packet.Packet
+	sctpReasm []*sctpPending
+	rtpTCP    []*rtpTCPFlow
+	lastErr   string
+	done      chan struct{}
 }
 
 type config struct {
@@ -113,8 +115,13 @@ type config struct {
 	dumper     *Dumper
 	dumpFile   string
 	dumpInfo   os.FileInfo
-	sources    []*Source
-	dedup      *dedup
+	// -O rotation by size (sngrep #465)
+	dumpMaxSize  int64
+	dumpMaxFiles int
+	dumpErr      atomic.Value
+	sources      []*Source
+	dedup        *dedup
+	hepDedup     *dedup
 }
 
 var (
@@ -130,9 +137,10 @@ func Init(limit int, rtpCapture, rotate bool, bufferSize int) {
 	cfg.rtpCapture = rtpCapture
 	cfg.rotate = rotate
 	cfg.paused.Store(false)
-	cfg.dedup = nil
+	cfg.dedup, cfg.hepDedup = nil, nil
 	if setting.Enabled(setting.CaptureDedup) {
 		cfg.dedup = newDedup()
+		cfg.hepDedup = newDedup()
 	}
 	switch {
 	case setting.HasValue(setting.CaptureStorage, "none"):
@@ -442,6 +450,9 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 				hep.Frames = nil
 				hep.AddFrame(hdr, raw)
 				hep.LinkType = link
+				if hepDuplicate(hep) {
+					return
+				}
 				pkt = hep
 				break
 			}
@@ -463,6 +474,14 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 		seq := be32(l4[4:])
 		pkt.Type = packet.SIPTCP
 		pkt.SetPayload(payload)
+		if len(payload) > 0 {
+			if rtp, ok := s.rtpTCPPackets(pkt); ok {
+				for _, p := range rtp {
+					s.deliver(p, link)
+				}
+				return
+			}
+		}
 		if pkt = s.reasmTCP(pkt, seq, flags, len(payload)); pkt == nil {
 			return
 		}
@@ -477,6 +496,11 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 		for next := s.takeReady(pkt.Src, pkt.Dst); next != nil; next = s.takeReady(pkt.Src, pkt.Dst) {
 			wsCheckPacket(next)
 			s.deliver(next, link)
+		}
+		return
+	case pkt.Proto == packet.ProtoSCTP:
+		for _, m := range s.sctpMessages(pkt, l4) {
+			s.deliver(m, link)
 		}
 		return
 	case setting.Enabled(setting.CaptureESP) && pkt.Proto == packet.ProtoESP:
@@ -503,6 +527,12 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 		return
 	}
 	s.deliver(pkt, link)
+}
+
+// hepDuplicate returns true when the HEP packet was already received from
+// another capture agent (sngrep #428)
+func hepDuplicate(pkt *packet.Packet) bool {
+	return cfg.hepDedup != nil && cfg.hepDedup.duplicateHEP(pkt)
 }
 
 // deliver parses a complete packet and stores, dumps and forwards it
@@ -625,6 +655,15 @@ func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) 
 		}
 		if (ipProto == packet.ProtoIPIP || ipProto == packet.ProtoIPv6) && !ipFrag {
 			linkHL += ipHL
+			continue
+		}
+		if ipProto == packet.ProtoGRE && !ipFrag {
+			off, ok := greInner(data[linkHL+ipHL : caplen])
+			if !ok {
+				return nil, nil
+			}
+			linkHL += ipHL + off
+			size = caplen - linkHL
 			continue
 		}
 		break
@@ -1116,6 +1155,9 @@ func LastError() string {
 			errs = append(errs, s.lastErr)
 		}
 	}
+	if e, _ := cfg.dumpErr.Load().(string); e != "" {
+		errs = append(errs, e)
+	}
 	return strings.Join(errs, "; ")
 }
 
@@ -1159,6 +1201,9 @@ func dumpPacket(pkt *packet.Packet) {
 	}
 	if cfg.dumper != nil {
 		cfg.dumper.WritePacket(pkt)
+		if cfg.dumpMaxSize > 0 && cfg.dumpFile != "" && cfg.dumper.Size() >= cfg.dumpMaxSize {
+			rotateDumpFile()
+		}
 	}
 }
 
@@ -1180,6 +1225,41 @@ type Dumper struct {
 	link int
 	// tlsSeq is the next TCP sequence of each decrypted TLS flow written
 	tlsSeq map[string]uint32
+	// written are the last frames written: a frame that holds several
+	// messages (SCTP chunks, RTP over TCP) is shared by their packets and
+	// written once
+	written map[*packet.Frame]struct{}
+	order   []*packet.Frame
+}
+
+// maxWrittenFrames is how many written frames a Dumper remembers
+const maxWrittenFrames = 64
+
+// seen returns true when the frame was written just before, and records it
+func (d *Dumper) seen(f *packet.Frame) bool {
+	if _, ok := d.written[f]; ok {
+		return true
+	}
+	if len(d.order) >= maxWrittenFrames {
+		delete(d.written, d.order[0])
+		d.order = d.order[1:]
+	}
+	d.written[f] = struct{}{}
+	d.order = append(d.order, f)
+	return false
+}
+
+// Size returns the bytes written to the file so far (compressed size for
+// gzip files)
+func (d *Dumper) Size() int64 {
+	if d == nil {
+		return 0
+	}
+	pos, err := d.f.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return 0
+	}
+	return pos
 }
 
 // OpenDumper creates a pcap file for writing
@@ -1188,7 +1268,7 @@ func OpenDumper(path string, link int) (*Dumper, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Dumper{f: f, link: link, tlsSeq: map[string]uint32{}}
+	d := &Dumper{f: f, link: link, tlsSeq: map[string]uint32{}, written: map[*packet.Frame]struct{}{}}
 	var w io.Writer = f
 	if strings.HasSuffix(path, ".gz") {
 		d.gz = gzip.NewWriter(f)
@@ -1213,7 +1293,7 @@ func (d *Dumper) WritePacket(pkt *packet.Packet) {
 		return
 	}
 	for _, f := range pkt.Frames {
-		if f.Data == nil {
+		if f.Data == nil || d.seen(f) {
 			continue
 		}
 		ci := gopacket.CaptureInfo{Timestamp: f.Header.Timestamp, CaptureLength: len(f.Data), Length: f.Header.Len}

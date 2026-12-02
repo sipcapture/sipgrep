@@ -42,6 +42,7 @@ const (
 	SIPWSS
 	RTP
 	RTCP
+	SIPSCTP
 )
 
 // IP protocol numbers
@@ -51,7 +52,9 @@ const (
 	ProtoUDP      = 17
 	ProtoIPv6     = 41
 	ProtoFragment = 44
+	ProtoGRE      = 47
 	ProtoESP      = 50
+	ProtoSCTP     = 132
 )
 
 // Address is an IP address and port pair
@@ -144,6 +147,18 @@ func (p *Packet) Clone() *Packet {
 	return c
 }
 
+// ShareFrames returns a copy of the packet that points to the same frames.
+// It is used for several messages carried in one frame (SCTP chunks, RTP
+// over TCP), so the frame is written once to a dump file.
+func (p *Packet) ShareFrames() *Packet {
+	c := New(p.IPVersion, p.Proto, p.Src, p.Dst, p.IPID)
+	c.TCPSeq = p.TCPSeq
+	c.Type = p.Type
+	c.LinkType = p.LinkType
+	c.Frames = append([]*Frame(nil), p.Frames...)
+	return c
+}
+
 // AddFrame appends a copy of a frame to the packet
 func (p *Packet) AddFrame(h CaptureInfo, data []byte) *Frame {
 	d := make([]byte, len(data))
@@ -190,6 +205,8 @@ func TransportString(t Type) string {
 		return "WS"
 	case SIPWSS:
 		return "WSS"
+	case SIPSCTP:
+		return "SCTP"
 	}
 	return ""
 }
