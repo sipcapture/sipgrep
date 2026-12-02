@@ -1,0 +1,631 @@
+package sip
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sipcapture/sipgrep/internal/packet"
+	"github.com/sipcapture/sipgrep/internal/setting"
+)
+
+// Limits
+const (
+	MaxSIPPayload         = 10240
+	MaxCallIDSize         = 1024
+	MaxXCallIDSize        = 1024
+	CallActiveGraceSecs   = 60
+	maxContentLengthDigit = 9
+)
+
+// Validation results of a SIP payload
+const (
+	ValidateNotSIP      = -1
+	ValidatePartialSIP  = 0
+	ValidateCompleteSIP = 1
+	ValidateMultipleSIP = 2
+)
+
+// Stats of the call list
+type Stats struct {
+	Total     int
+	Displayed int
+}
+
+// Sort options of the call list
+type Sort struct {
+	By  AttrID
+	Asc bool
+}
+
+// CallList stores all captured calls
+type CallList struct {
+	list           []*Call
+	active         []*Call
+	changed        bool
+	sort           Sort
+	lastIndex      int
+	callids        map[string]*Call
+	countUnrotated int
+	limit          int
+	onlyCalls      bool
+	ignoreIncomp   bool
+
+	matchExpr   string
+	matchRegex  *regexp.Regexp
+	matchInvert bool
+
+	regMethod, regCallID, regXCallID, regResponse, regCSeq *regexp.Regexp
+	regFrom, regTo, regContact, regValid, regCL            *regexp.Regexp
+	regReason, regWarning                                  *regexp.Regexp
+}
+
+var calls = &CallList{callids: map[string]*Call{}}
+
+func xcallidRegex(hdr string) (*regexp.Regexp, error) {
+	return regexp.Compile(`(?im)^(` + hdr + `): *([^ \n]+) *\r$`)
+}
+
+// Init initializes the call storage
+func Init(limit int, onlyCalls, noIncomplete bool) {
+	calls = &CallList{
+		callids:      map[string]*Call{},
+		limit:        limit,
+		onlyCalls:    onlyCalls,
+		ignoreIncomp: noIncomplete,
+	}
+	if by := AttrFromName(setting.Value(setting.CLSortField)); by >= 0 {
+		calls.sort.By = by
+		calls.sort.Asc = setting.Value(setting.CLSortOrder) == "asc"
+	} else {
+		calls.sort = Sort{AttrCallIndex, true}
+	}
+	calls.regMethod = regexp.MustCompile(`(?is)^([A-Z]+) [A-Z]+:.* SIP/2\.0 *\r`)
+	calls.regCallID = regexp.MustCompile(`(?im)^(Call-ID|i): *([^ \n]+) *\r$`)
+	hdr := setting.Value(setting.SIPHeaderXCID)
+	if len(hdr)+22 >= AttrMaxLen {
+		fmt.Fprintf(os.Stderr, "%s setting too long, using default.\n", setting.Name(setting.SIPHeaderXCID))
+		hdr = "X-Call-ID|X-CID"
+	}
+	var err error
+	if calls.regXCallID, err = xcallidRegex(hdr); err != nil {
+		fmt.Fprintf(os.Stderr, "%s setting produces regex compilation error: %v using default value instead\n",
+			setting.Name(setting.SIPHeaderXCID), err)
+		calls.regXCallID, _ = xcallidRegex("X-Call-ID|X-CID")
+	}
+	calls.regResponse = regexp.MustCompile(`(?is)^SIP/2\.0 *(([0-9]{3}) [^\r]*) *\r`)
+	calls.regCSeq = regexp.MustCompile(`(?im)^CSeq: *([0-9]{1,10}) [^\n]+\r$`)
+	calls.regFrom = regexp.MustCompile(`(?im)^(From|f): *[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
+	calls.regTo = regexp.MustCompile(`(?im)^(To|t): *[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
+	calls.regContact = regexp.MustCompile(`(?im)^(Contact|m): *[^:\n]*:(([^@>\n]+)@?[^\r>;\n]+)`)
+	calls.regValid = regexp.MustCompile(`(?i)^([A-Z]+ [A-Z]+:|SIP/2\.0 [0-9]{3})`)
+	calls.regCL = regexp.MustCompile(`(?im)^(Content-Length|l): *([0-9]+) *\r$`)
+	calls.regReason = regexp.MustCompile(`(?i)Reason: *[^\r\n]*;text="([^\r\n]+)"`)
+	calls.regWarning = regexp.MustCompile(`(?i)Warning: *([0-9]*)`)
+}
+
+func (l *CallList) activeExpire(now time.Time) {
+	for i := len(l.active) - 1; i >= 0; i-- {
+		call := l.active[i]
+		if call.IsActive() {
+			continue
+		}
+		last := call.LastMsg()
+		if last == nil {
+			continue
+		}
+		if now.Unix()-last.Time().Unix() > CallActiveGraceSecs {
+			l.active = append(l.active[:i], l.active[i+1:]...)
+		}
+	}
+}
+
+func submatch(re *regexp.Regexp, payload string, n int) (string, bool) {
+	m := re.FindStringSubmatchIndex(payload)
+	if m == nil || m[2*n] < 0 {
+		return "", false
+	}
+	return payload[m[2*n]:m[2*n+1]], true
+}
+
+// GetCallID returns the Call-ID of a payload
+func GetCallID(payload string) string {
+	v, _ := submatch(calls.regCallID, payload, 2)
+	if len(v) > MaxCallIDSize-1 {
+		v = v[:MaxCallIDSize-1]
+	}
+	return v
+}
+
+// GetXCallID returns the X-Call-ID of a payload
+func GetXCallID(payload string) string {
+	v, _ := submatch(calls.regXCallID, payload, 2)
+	if len(v) > MaxXCallIDSize-1 {
+		v = v[:MaxXCallIDSize-1]
+	}
+	return v
+}
+
+// cstr returns the payload up to the first NUL byte (C string semantics)
+func cstr(b []byte) string {
+	for i, c := range b {
+		if c == 0 {
+			return string(b[:i])
+		}
+	}
+	return string(b)
+}
+
+// ValidatePacket checks if packet payload is a complete SIP message.
+// For multiple SIP messages in the same payload, the packet payload is
+// truncated to the first message.
+func ValidatePacket(pkt *packet.Packet) int {
+	plen := len(pkt.Payload)
+	if plen == 0 || plen > MaxSIPPayload {
+		return ValidateNotSIP
+	}
+	payload := cstr(pkt.Payload)
+	if !calls.regValid.MatchString(payload) {
+		return ValidateNotSIP
+	}
+	cl, ok := submatch(calls.regCL, payload, 2)
+	if !ok {
+		return ValidatePartialSIP
+	}
+	if len(cl) > maxContentLengthDigit {
+		cl = cl[:maxContentLengthDigit]
+	}
+	contentLen, _ := strconv.Atoi(cl)
+	sep := strings.Index(payload, "\r\n\r\n")
+	if sep < 0 {
+		return ValidatePartialSIP
+	}
+	bodyStart := sep + 4
+	bodyLen := len(payload) - bodyStart
+	if contentLen > bodyLen {
+		return ValidatePartialSIP
+	}
+	if contentLen < bodyLen {
+		end := bodyStart + contentLen
+		if end < 2 || payload[end-1] != '\n' || payload[end-2] != '\r' {
+			return ValidateNotSIP
+		}
+		pkt.SetPayload(pkt.Payload[:end])
+		return ValidateMultipleSIP
+	}
+	return ValidateCompleteSIP
+}
+
+// CheckPacket parses a SIP packet and stores it in its call.
+// Returns the created message or nil if packet was discarded.
+func CheckPacket(pkt *packet.Packet) *Msg {
+	return calls.checkPacket(pkt)
+}
+
+func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
+	if len(pkt.Payload) > MaxSIPPayload {
+		return nil
+	}
+	payload := cstr(pkt.Payload)
+	callid := GetCallID(payload)
+	if callid == "" {
+		return nil
+	}
+	msg := &Msg{}
+	if l.getMsgReqResp(msg, payload) == 0 {
+		return nil
+	}
+	newcall := false
+	call := l.callids[callid]
+	if call == nil {
+		if !l.checkMatchExpression(payload) {
+			return nil
+		}
+		if l.onlyCalls && msg.ReqResp != MethodInvite {
+			return nil
+		}
+		if l.ignoreIncomp && msg.ReqResp > MethodMessage && msg.ReqResp != MethodUnknown {
+			return nil
+		}
+		xcallid := GetXCallID(payload)
+		if l.limit == len(l.list) {
+			l.rotate()
+		}
+		call = NewCall(callid, xcallid)
+		l.callids[callid] = call
+		l.lastIndex++
+		call.Index = l.lastIndex
+		newcall = true
+	}
+	msg.Packet = pkt
+	if len(call.Msgs) == 0 {
+		parseMsgPayload(msg, payload)
+		if call.XCallID != "" {
+			if parent := l.callids[call.XCallID]; parent != nil {
+				parent.AddXCall(call)
+			}
+		}
+	}
+	call.AddMessage(msg)
+	call.retransCheck(msg)
+	if call.IsInvite() {
+		l.parseMsgMedia(msg, payload)
+		call.updateState(msg)
+		l.parseExtraHeaders(msg, payload)
+		if call.IsActive() && !l.isActive(call) {
+			l.active = append(l.active, call)
+		}
+	}
+	l.activeExpire(msg.Time())
+	if newcall {
+		l.insertSorted(call)
+		l.countUnrotated++
+	}
+	l.changed = true
+	return msg
+}
+
+func (l *CallList) isActive(call *Call) bool {
+	for _, c := range l.active {
+		if c == call {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *CallList) getMsgReqResp(msg *Msg, payload string) int {
+	if msg.ReqResp != 0 {
+		return msg.ReqResp
+	}
+	var reqresp, respStr string
+	if m := l.regMethod.FindStringSubmatch(payload); m != nil {
+		if len(m[1]) >= AttrMaxLen {
+			reqresp = "<malformed>"
+		} else {
+			reqresp = m[1]
+		}
+	}
+	if v, ok := submatch(l.regCSeq, payload, 1); ok {
+		n, _ := strconv.ParseUint(v, 10, 64)
+		msg.CSeq = uint32(n)
+	}
+	if m := l.regResponse.FindStringSubmatch(payload); m != nil {
+		if len(m[1]) >= AttrMaxLen {
+			respStr = "<malformed>"
+		} else {
+			respStr = m[1]
+		}
+		if len(m[2]) >= AttrMaxLen {
+			respStr = "<malformed>"
+		} else {
+			reqresp = m[2]
+		}
+	}
+	msg.ReqResp = MethodFromString(reqresp)
+	if msg.ReqResp == 0 && reqresp != "" && !strings.HasPrefix(reqresp, "<malformed>") {
+		msg.ReqResp = MethodUnknown
+		msg.MethodStr = reqresp
+	}
+	if msg.ReqResp != 0 && !msg.IsRequest() {
+		if def := MethodString(msg.ReqResp); def == "" || def != respStr {
+			msg.RespStr = respStr
+		}
+	}
+	return msg.ReqResp
+}
+
+func parseMsgPayload(msg *Msg, payload string) {
+	msg.parsed = true
+	if v, ok := submatch(calls.regFrom, payload, 2); ok {
+		msg.From = v
+	} else {
+		msg.From = "<malformed>"
+	}
+	if v, ok := submatch(calls.regTo, payload, 2); ok {
+		msg.To = v
+	} else {
+		msg.To = "<malformed>"
+	}
+	if v, ok := submatch(calls.regContact, payload, 2); ok {
+		msg.Contact = v
+	}
+}
+
+// leading unsigned integer like sscanf %u (returns ok=false if no digits)
+func scanUint(s string) (uint64, bool) {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(s[:i], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// parseMediaLine parses "m=<type> <port> RTP/xxx <fmt>" (or UDP/xxx)
+func parseMediaLine(line string) (string, uint16, uint32, bool) {
+	f := strings.Fields(line[2:])
+	if len(f) < 4 {
+		return "", 0, 0, false
+	}
+	mtype := f[0]
+	if len(mtype) > MediaTypeLen {
+		return "", 0, 0, false
+	}
+	port, err := strconv.ParseUint(f[1], 10, 16)
+	if err != nil {
+		return "", 0, 0, false
+	}
+	if !(strings.HasPrefix(f[2], "RTP/") || strings.HasPrefix(f[2], "UDP/")) || len(f[2]) <= 4 {
+		return "", 0, 0, false
+	}
+	fmtc, ok := scanUint(f[3])
+	if !ok {
+		return "", 0, 0, false
+	}
+	return mtype, uint16(port), uint32(fmtc), true
+}
+
+func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
+	call := msg.Call
+	if msg.Retrans != nil {
+		msg.Medias = msg.Retrans.Medias
+		return
+	}
+	var dst, src packet.Address
+	var rtpStream, rtcpStream, msgRTPStream *Stream
+	var media *Media
+	addStream := func(s **Stream) {
+		if *s != nil {
+			if call.findStream(src, (*s).Dst) == nil {
+				call.AddStream(*s)
+			}
+			*s = nil
+		}
+	}
+	lines := strings.FieldsFunc(payload, func(r rune) bool { return r == '\r' || r == '\n' })
+	for _, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "m="):
+			mtype, port, pref, ok := parseMediaLine(line)
+			if !ok {
+				break
+			}
+			dst.Port = port
+			addStream(&msgRTPStream)
+			addStream(&rtpStream)
+			addStream(&rtcpStream)
+			media = NewMedia(msg)
+			media.Type = mtype
+			media.Address = dst
+			media.FmtCode = pref
+			msg.AddMedia(media)
+			msgRTPStream = NewStream(media, dst, packet.RTP)
+			msgRTPStream.Dst = msg.Packet.Src
+			msgRTPStream.Dst.Port = dst.Port
+			rtpStream = NewStream(media, dst, packet.RTP)
+			rtcpStream = NewStream(media, dst, packet.RTCP)
+			rtcpStream.Dst.Port++
+		case strings.HasPrefix(line, "c=IN IP") && len(line) > 8:
+			f := strings.Fields(line[8:])
+			if len(f) == 0 {
+				break
+			}
+			addr := f[0]
+			if len(addr) > 46 {
+				addr = addr[:46]
+			}
+			dst.IP = addr
+			if media != nil {
+				media.Address = dst
+				rtpStream.Dst.IP = dst.IP
+				rtcpStream.Dst.IP = dst.IP
+			}
+		case strings.HasPrefix(line, "a=rtpmap:"):
+			if media == nil {
+				break
+			}
+			rest := line[9:]
+			code, ok := scanUint(rest)
+			if !ok {
+				break
+			}
+			rest = strings.TrimLeft(rest[len(strconv.FormatUint(code, 10)):], " \t")
+			// sscanf %29[^ ] needs at least one char
+			if i := strings.IndexByte(rest, ' '); i >= 0 {
+				rest = rest[:i]
+			}
+			if rest == "" {
+				break
+			}
+			if len(rest) > 29 {
+				rest = rest[:29]
+			}
+			media.AddFormat(uint32(code), rest)
+		case strings.HasPrefix(line, "a=rtcp:") && rtcpStream != nil:
+			if p, ok := scanUint(line[7:]); ok {
+				rtcpStream.Dst.Port = uint16(p)
+			}
+		}
+	}
+	addStream(&msgRTPStream)
+	addStream(&rtpStream)
+	addStream(&rtcpStream)
+}
+
+func (l *CallList) parseExtraHeaders(msg *Msg, payload string) {
+	if v, ok := submatch(l.regReason, payload, 1); ok {
+		msg.Call.ReasonTxt = v
+	}
+	if v, ok := submatch(l.regWarning, payload, 1); ok && v != "" {
+		if len(v) > 9 {
+			v = v[:9]
+		}
+		msg.Call.Warning = setting.Atoi(v)
+	}
+}
+
+// HasChanged returns true if the call list changed since the last check
+func HasChanged() bool {
+	c := calls.changed
+	calls.changed = false
+	return c
+}
+
+// SetChanged marks the call list as changed
+func SetChanged() { calls.changed = true }
+
+// Count returns the number of stored calls
+func Count() int { return len(calls.list) }
+
+// CountUnrotated returns the number of captured calls including rotated ones
+func CountUnrotated() int { return calls.countUnrotated }
+
+// Calls returns the call list (do not modify)
+func Calls() []*Call { return calls.list }
+
+// ActiveCalls returns the list of active calls (do not modify)
+func ActiveCalls() []*Call { return calls.active }
+
+// IsActiveCall returns true if call is in the active calls list
+func IsActiveCall(c *Call) bool { return calls.isActive(c) }
+
+// CallsStats returns the call list stats
+func CallsStats() Stats {
+	s := Stats{Total: len(calls.list)}
+	for _, c := range calls.list {
+		if FilterCheckCall(c) {
+			s.Displayed++
+		}
+	}
+	return s
+}
+
+// FindByIndex returns the call at position index
+func FindByIndex(index int) *Call {
+	if index < 0 || index >= len(calls.list) {
+		return nil
+	}
+	return calls.list[index]
+}
+
+// FindByCallID returns the call with the given Call-ID
+func FindByCallID(callid string) *Call { return calls.callids[callid] }
+
+// Clear removes all calls
+func Clear() {
+	calls.callids = map[string]*Call{}
+	calls.list = nil
+	calls.active = nil
+}
+
+// ClearSoft removes all calls not matching the current filter
+func ClearSoft() {
+	calls.callids = map[string]*Call{}
+	var list, active []*Call
+	for _, c := range calls.list {
+		if FilterCheckCall(c) {
+			list = append(list, c)
+			calls.callids[c.CallID] = c
+		}
+	}
+	for _, c := range calls.active {
+		if FilterCheckCall(c) {
+			active = append(active, c)
+		}
+	}
+	calls.list, calls.active = list, active
+}
+
+// Rotate removes the oldest unlocked call
+func Rotate() { calls.rotate() }
+
+func (l *CallList) rotate() {
+	for i, call := range l.list {
+		if call.Locked {
+			continue
+		}
+		delete(l.callids, call.CallID)
+		for j, a := range l.active {
+			if a == call {
+				l.active = append(l.active[:j], l.active[j+1:]...)
+				break
+			}
+		}
+		l.list = append(l.list[:i], l.list[i+1:]...)
+		return
+	}
+}
+
+// SetMatchExpression sets the payload match expression for new dialogs.
+// Returns false if expression is not valid.
+func SetMatchExpression(expr string, insensitive, invert bool) bool {
+	calls.matchExpr = expr
+	calls.matchInvert = invert
+	flags := "(?sU"
+	if insensitive {
+		flags += "i"
+	}
+	re, err := regexp.Compile(flags + ")" + expr)
+	if err != nil {
+		calls.matchRegex = nil
+		return false
+	}
+	calls.matchRegex = re
+	return true
+}
+
+// MatchExpression returns the match expression
+func MatchExpression() string { return calls.matchExpr }
+
+func (l *CallList) checkMatchExpression(payload string) bool {
+	if l.matchExpr == "" || l.matchRegex == nil {
+		return true
+	}
+	return l.matchRegex.MatchString(payload) != l.matchInvert
+}
+
+// SetSortOptions sets the call list sorting and resorts the list
+func SetSortOptions(s Sort) {
+	calls.sort = s
+	SortList()
+}
+
+// SortOptions returns the call list sorting
+func SortOptions() Sort { return calls.sort }
+
+// SortList sorts the call list using current sort options
+func SortList() {
+	old := calls.list
+	calls.list = make([]*Call, 0, len(old))
+	for _, c := range old {
+		calls.insertSorted(c)
+	}
+}
+
+func (l *CallList) insertSorted(c *Call) {
+	n := len(l.list)
+	pos := 0
+	for i := n - 1; i >= 0; i-- {
+		cmp := AttrCompare(c, l.list[i], l.sort.By)
+		if (l.sort.Asc && cmp > 0) || (!l.sort.Asc && cmp < 0) {
+			pos = i + 1
+			break
+		}
+	}
+	l.list = append(l.list, nil)
+	copy(l.list[pos+1:], l.list[pos:])
+	l.list[pos] = c
+}
+
+// CheckRTPPacket checks if the packet belongs to a known RTP/RTCP stream
+func CheckRTPPacket(pkt *packet.Packet) *Stream { return calls.CheckRTPPacket(pkt) }

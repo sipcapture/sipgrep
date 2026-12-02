@@ -1,0 +1,174 @@
+// Package packet contains the captured packet and address structures shared
+// by capture, SIP and RTP parsers.
+package packet
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Type of a stored packet
+type Type int
+
+// Stored packet types
+const (
+	SIPUDP Type = iota
+	SIPTCP
+	SIPTLS
+	SIPWS
+	SIPWSS
+	RTP
+	RTCP
+)
+
+// IP protocol numbers
+const (
+	ProtoIPIP     = 4
+	ProtoTCP      = 6
+	ProtoUDP      = 17
+	ProtoIPv6     = 41
+	ProtoFragment = 44
+	ProtoESP      = 50
+)
+
+// Address is an IP address and port pair
+type Address struct {
+	IP   string
+	Port uint16
+}
+
+// Equals compares address and port
+func (a Address) Equals(b Address) bool {
+	return a.Port == b.Port && a.IP == b.IP
+}
+
+// IPEquals compares only the IP address
+func (a Address) IPEquals(b Address) bool {
+	return a.IP == b.IP
+}
+
+// String returns ip:port representation
+func (a Address) String() string {
+	if strings.Contains(a.IP, ":") {
+		return fmt.Sprintf("[%s]:%d", a.IP, a.Port)
+	}
+	return fmt.Sprintf("%s:%d", a.IP, a.Port)
+}
+
+// AddressFromString parses an ip:port string
+func AddressFromString(ipport string) Address {
+	var ret Address
+	if ipport == "" || len(ipport) > 46+6 {
+		return ret
+	}
+	i := strings.IndexByte(ipport, ':')
+	if i <= 0 {
+		return ret
+	}
+	port, err := strconv.Atoi(ipport[i+1:])
+	if err != nil {
+		return ret
+	}
+	ret.IP = ipport[:i]
+	ret.Port = uint16(port)
+	return ret
+}
+
+// CaptureInfo is the per frame capture information (pcap packet header)
+type CaptureInfo struct {
+	Timestamp time.Time
+	CapLen    int
+	Len       int
+}
+
+// Frame stores a captured frame (as received by the capture device)
+type Frame struct {
+	Header CaptureInfo
+	Data   []byte
+}
+
+// Packet is a (possibly reassembled) captured packet
+type Packet struct {
+	IPVersion uint8
+	Proto     uint8
+	Type      Type
+	Src       Address
+	Dst       Address
+	IPID      uint32
+	IPCapLen  uint32
+	IPExpLen  uint32
+	TCPSeq    uint32
+	Payload   []byte
+	Frames    []*Frame
+	// LinkType of the frames data (pcap DLT)
+	LinkType int
+}
+
+// New creates a new packet
+func New(ipVer, proto uint8, src, dst Address, id uint32) *Packet {
+	return &Packet{IPVersion: ipVer, Proto: proto, Src: src, Dst: dst, IPID: id}
+}
+
+// Clone returns a copy of the packet with the same frames
+func (p *Packet) Clone() *Packet {
+	c := New(p.IPVersion, p.Proto, p.Src, p.Dst, p.IPID)
+	c.TCPSeq = p.TCPSeq
+	c.Type = p.Type
+	c.LinkType = p.LinkType
+	for _, f := range p.Frames {
+		c.AddFrame(f.Header, f.Data)
+	}
+	return c
+}
+
+// AddFrame appends a copy of a frame to the packet
+func (p *Packet) AddFrame(h CaptureInfo, data []byte) *Frame {
+	d := make([]byte, len(data))
+	copy(d, data)
+	f := &Frame{Header: h, Data: d}
+	p.Frames = append(p.Frames, f)
+	return f
+}
+
+// FreeFrames releases frame data (keeping headers)
+func (p *Packet) FreeFrames() {
+	for _, f := range p.Frames {
+		f.Data = nil
+	}
+}
+
+// SetPayload stores a copy of the payload
+func (p *Packet) SetPayload(payload []byte) {
+	if payload == nil {
+		p.Payload = nil
+		return
+	}
+	p.Payload = append([]byte(nil), payload...)
+}
+
+// Time returns the timestamp of the first frame of the packet
+func (p *Packet) Time() time.Time {
+	if p != nil && len(p.Frames) > 0 {
+		return p.Frames[0].Header.Timestamp
+	}
+	return time.Time{}
+}
+
+// TransportString returns the transport name of a SIP packet type
+func TransportString(t Type) string {
+	switch t {
+	case SIPUDP:
+		return "UDP"
+	case SIPTCP:
+		return "TCP"
+	case SIPTLS:
+		return "TLS"
+	case SIPWS:
+		return "WS"
+	case SIPWSS:
+		return "WSS"
+	}
+	return ""
+}
