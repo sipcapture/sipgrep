@@ -1,3 +1,23 @@
+// sipgrep - SIP messages flow viewer
+//
+// (C) Homer Project 2014-2026 (http://www.sipcapture.org)
+// Copyright (C) 2013-2026 Ivan Alonso (Kaian), Irontec S.L. (sngrep, original C code)
+//
+// This program is a Go port of sngrep (https://github.com/irontec/sngrep).
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
 package ui
 
 // A tiny subset of the ncurses/panel API implemented on top of tcell. It
@@ -614,8 +634,11 @@ func popOverlay(w *Window) {
 }
 
 // Init initializes the terminal
+// newScreen creates the terminal screen (replaced by tests)
+var newScreen = tcell.NewScreen
+
 func cursesInit() error {
-	s, err := tcell.NewScreen()
+	s, err := newScreen()
 	if err != nil {
 		return fmt.Errorf("Unable to initialize ncurses mode: %v", err)
 	}
@@ -623,11 +646,12 @@ func cursesInit() error {
 		return fmt.Errorf("Unable to initialize ncurses mode: %v", err)
 	}
 	scr = s
+	quitPoll = make(chan struct{})
 	initColors()
 	scr.HideCursor()
 	go func() {
 		for {
-			ev := scr.PollEvent()
+			ev := s.PollEvent()
 			if ev == nil {
 				return
 			}

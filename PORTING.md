@@ -1,0 +1,119 @@
+# sipgrep 3.0: Go port of sngrep
+
+sipgrep 3.0 is a rewrite in Go of [sngrep](https://github.com/irontec/sngrep)
+1.10.0 by Ivan Alonso (Kaian) and Irontec S.L., with all its features. The
+original C code is GPLv3, so this port is GPLv3 too and keeps the credits of
+the original authors (see `NOTICE`).
+
+The 3.0 command line, configuration settings, key bindings and screens follow
+sngrep, not the sipgrep 2.x (ngrep based) tool.
+
+This file lists what has been ported, how it was checked and where the port
+behaves differently on purpose.
+
+## Feature status
+
+| Area | sngrep source | Go package | Status |
+|------|---------------|------------|--------|
+| Command line options (`-hVdIOBcrmePlivNqDfFTRtHLEk`), match expression, BPF filter | `main.c` | `cmd/sipgrep` | done |
+| Settings, `sngreprc`/`sipgreprc` files, aliases, key bindings | `setting.c`, `option.c`, `keybinding.c` | `internal/setting`, `internal/keys` | done |
+| Live capture (libpcap), several devices, BPF | `capture.c` | `internal/capture` | done (needs cgo + libpcap) |
+| Offline pcap / pcapng / gzip / stdin input, several files | `capture.c` | `internal/capture` | done (pure Go) |
+| Output pcap (`-O`), SIGUSR1 reopen for log rotation | `capture.c` | `internal/capture` | done |
+| Link types: Ethernet, VLAN, Linux cooked v1/v2, loopback, raw IP, PPP, 802.11, IPoIB, NFLOG, ... | `capture.c` | `internal/capture` | done |
+| IPv4/IPv6 fragment reassembly, IP-in-IP tunnels | `capture.c` | `internal/capture` | done |
+| TCP reassembly, several SIP messages per segment | `capture.c` | `internal/capture` | done |
+| SIP over WebSocket (WS/WSS) | `capture.c` | `internal/capture` | done |
+| SIP inside IPsec ESP with NULL encryption (`-P`) | `capture.c` | `internal/capture` | done |
+| TLS decryption with RSA private key (`-k`) | `capture_openssl.c`, `capture_gnutls.c` | `internal/capture` | done (pure Go, no OpenSSL) |
+| HEP/EEP v2 and v3 send (`-H`) and listen (`-L`, UDP and TCP) | `capture_eep.c` | `internal/capture` | done |
+| SIP parsing, dialogs, call states, X-Call-ID, retransmissions | `sip.c`, `sip_call.c`, `sip_msg.c` | `internal/sip` | done |
+| SDP and RTP/RTCP streams, RTP stats, RFC4733 telephone events | `sip.c`, `media.c`, `rtp.c` | `internal/sip` | done |
+| Display filters, call state filters | `filter.c` | `internal/sip` | done |
+| Dialog limit and rotation (`-l`, `-R`) | `sip.c` | `internal/sip` | done |
+| Media inspector (`-m`, F6) and RTPengine NG client | `media_inspector.c`, `rtpengine.c` | `internal/media` | done |
+| Text dump (`-T`) | `capture.c` | `internal/sip` | done |
+| Call list, call flow, raw, message diff | `curses/ui_*.c` | `internal/ui` | done |
+| Filter, save (pcap, pcap+RTP, txt, csv), column selection, settings, stats, media dashboard | `curses/ui_*.c` | `internal/ui` | done |
+| Mouse support, help windows, color themes, syntax highlighting | `curses/*.c` | `internal/ui` | done |
+
+The terminal interface uses [tcell](https://github.com/gdamore/tcell) instead
+of ncurses. Windows, panels and forms are small Go types in
+`internal/ui/curses.go` and `internal/ui/form.go` that mimic the ncurses calls
+used by sngrep, so each panel stays close to its C version.
+
+## How it was checked
+
+- **Text dumps**: `sipgrep -N -q -I file -T out.txt` gives byte-identical
+  output to sngrep 1.10.0 for the sngrep test captures (`aaa`, `ipip`,
+  `ipv6frag`) and for synthetic captures with RTP, Linux cooked, WebSocket
+  and ESP, plus match expressions, `-c`, `-v -i`, BPF
+  filters and `-l`. These are the golden files in `testdata/golden` used by
+  `go test ./cmd/sipgrep`. `testdata/gen_testdata.py` creates the synthetic
+  captures. Golden files of captures sngrep can't read correctly (QinQ VLAN,
+  pipelined TCP messages, TLS) were checked by hand against the plain text
+  dialog.
+- **Screens**: the interface was compared with sngrep in tmux, sending the
+  same keys to both programs and diffing the captured screens (call list,
+  sort menu, call flow with SDP modes, compressed and RTP views, raw, diff,
+  filters, save, columns, settings, stats, help, media inspector). They match
+  except for the bug fixes listed below. `internal/ui/ui_test.go` drives all
+  the panels with a simulated terminal.
+- **HEP**: unit tests for v2/v3 encode and decode (IPv4, IPv6, passwords) and
+  an end to end run (`-I file -H udp:...` into `-L udp:...`) that gives the
+  same text dump as reading the file.
+- **Live capture**: checked on the loopback device with a BPF filter.
+- **TLS**: four captures created with OpenSSL (AES128-SHA, AES256-SHA256 with
+  extended master secret and encrypt-then-mac, AES256-GCM-SHA384,
+  AES128-GCM-SHA256) are fully decrypted. sngrep 1.10.0 decrypts none of
+  them (see below).
+- `go test -race ./...` and `go vet`.
+
+## Differences from sngrep 1.10.0
+
+Bug fixes and improvements:
+
+- **TLS**: handshake records with several messages (what OpenSSL sends) are
+  parsed, encryption is tracked per direction, application data split across
+  records is concatenated, and AES-CBC-SHA256 (0x3C, 0x3D) and
+  AES128-GCM-SHA256 (0x9C) ciphers, the extended master secret (RFC 7627)
+  and encrypt-then-mac (RFC 7366) are supported. TLS 1.3 and (EC)DHE key
+  exchanges still can't be decrypted with a private key, as in sngrep.
+- **RTCP**: report blocks of sender reports are read at the right offset
+  (sngrep reads them 4 bytes late because of C struct padding, showing the
+  highest sequence as cumulative lost and so on).
+- **VLAN**: QinQ (802.1ad, double tagged) frames are decoded.
+- **IP**: IPv6 inside IPv4 tunnels, and IPv4 packets with a zero total length
+  (TCP segmentation offload captures).
+- **WebSocket**: frames shorter than 126 bytes are decoded when the frame
+  header is consistent (sngrep only decodes extended length frames).
+- **HEP**: the capture id of HEPv3 is 32 bits, the authentication key chunk
+  is only sent when a password is set, and IPv6 HEP packets are saved with
+  IPv6 headers.
+- **pcapng**: files with several interfaces of different link types.
+- **TCP**: when a segment holds several complete SIP messages, all of them
+  are parsed at once. sngrep keeps the rest in the reassembly buffer until
+  the next segment of the flow arrives, so those messages get a wrong time
+  and the last one of a connection is never shown.
+- The pending TCP reassembly list is capped, so a flood of partial messages
+  can't use unbounded memory.
+- **Message diff**: no character is lost when a line wraps.
+- **Filter dialog**: unchecking all methods removes the method filter.
+- **Settings dialog**: "Save" keeps the other `set` lines of the user
+  configuration file (sngrep drops all of them except column settings).
+- **Column selection**: custom column widths are kept when columns are
+  changed or saved.
+- **Save dialog**: on an error the dialog stays open so the name or path can
+  be fixed; CSV export always escapes values starting with `= + - @`.
+- **Call flow**: RFC4733 event arrows are filtered with their stream state.
+- The interface leaves the terminal in a clean state on SIGTERM and SIGHUP.
+- Configuration: `$SIPGREPRC`, `~/.sipgreprc` and `/etc/sipgreprc` are read,
+  falling back to the sngrep names (`$SNGREPRC`, `~/.sngreprc`,
+  `/etc/sngreprc`) so existing configurations keep working.
+
+Known differences and limitations:
+
+- Live capture needs cgo and libpcap. A binary built with `CGO_ENABLED=0`
+  reads capture files and HEP, but can't open devices.
+- Box drawing uses Unicode characters, so it looks the same on every
+  terminal.

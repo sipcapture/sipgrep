@@ -1,9 +1,30 @@
+// sipgrep - SIP messages flow viewer
+//
+// (C) Homer Project 2014-2026 (http://www.sipcapture.org)
+// Copyright (C) 2013-2026 Ivan Alonso (Kaian), Irontec S.L. (sngrep, original C code)
+//
+// This program is a Go port of sngrep (https://github.com/irontec/sngrep).
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
 package ui
 
 import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sipcapture/sipgrep/internal/capture"
@@ -76,7 +97,12 @@ type panelUI interface {
 
 var panelPool [panelCount]panelUI
 
-func init() {
+func init() { resetPanels() }
+
+// resetPanels creates the panel singletons and empties the panel stack
+func resetPanels() {
+	panels = nil
+	overlays = nil
 	panelPool = [panelCount]panelUI{
 		&callListUI{uiBase: uiBase{typ: panelCallList}},
 		&callFlowUI{uiBase: uiBase{typ: panelCallFlow}},
@@ -91,29 +117,27 @@ func init() {
 	}
 }
 
-var terminate = make(chan struct{})
-var terminated bool
+var (
+	terminateMu sync.Mutex
+	terminated  bool
+)
 
 // Terminate requests the interface to exit (SIGTERM and friends)
 func Terminate() {
-	select {
-	case <-terminate:
-	default:
-		close(terminate)
-	}
+	terminateMu.Lock()
+	terminated = true
+	terminateMu.Unlock()
 }
 
 func wasTerminated() bool {
-	select {
-	case <-terminate:
-		return true
-	default:
-		return terminated
-	}
+	terminateMu.Lock()
+	defer terminateMu.Unlock()
+	return terminated
 }
 
 // Run initializes the terminal and runs the interface until exit
 func Run(mediaOnly bool) (err error) {
+	resetPanels()
 	if err := cursesInit(); err != nil {
 		return err
 	}
@@ -321,7 +345,7 @@ func waitForInput() error {
 		}
 		if c == keys.Ctrl('C') || c == 28 {
 			// SIGINT / SIGQUIT in a raw mode terminal
-			terminated = true
+			Terminate()
 			return nil
 		}
 		packet.Lock()

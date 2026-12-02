@@ -1,3 +1,23 @@
+// sipgrep - SIP messages flow viewer
+//
+// (C) Homer Project 2014-2026 (http://www.sipcapture.org)
+// Copyright (C) 2013-2026 Ivan Alonso (Kaian), Irontec S.L. (sngrep, original C code)
+//
+// This program is a Go port of sngrep (https://github.com/irontec/sngrep).
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
 // Package capture reads packets from network devices, pcap files and HEP
 // sockets, reassembles IP fragments and TCP streams and feeds the SIP and
 // RTP parsers.
@@ -273,6 +293,7 @@ func LaunchThreads() error {
 func Close() {
 	sourcesLock.Lock()
 	sources := cfg.sources
+	cfg.sources = nil
 	sourcesLock.Unlock()
 	packet.Lock()
 	if cfg.dumper != nil {
@@ -357,6 +378,15 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 			tlsProcessSegment(pkt, flags)
 		}
 		wsCheckPacket(pkt)
+		s.deliver(pkt, link)
+		// Complete messages left in the reassembly buffer of this flow
+		// (several messages in one segment) are parsed now instead of
+		// waiting for the next segment
+		for next := s.takeReady(pkt.Src, pkt.Dst); next != nil; next = s.takeReady(pkt.Src, pkt.Dst) {
+			wsCheckPacket(next)
+			s.deliver(next, link)
+		}
+		return
 	case setting.Enabled(setting.CaptureESP) && pkt.Proto == packet.ProtoESP:
 		proto, sport, dport, poff, plen, ok := ESPNullParse(l4)
 		if !ok {
@@ -380,6 +410,11 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 	default:
 		return
 	}
+	s.deliver(pkt, link)
+}
+
+// deliver parses a complete packet and stores, dumps and forwards it
+func (s *Source) deliver(pkt *packet.Packet, link int) {
 	if pkt.LinkType == 0 {
 		pkt.LinkType = link
 	}
@@ -688,6 +723,44 @@ func (s *Source) reasmTCP(pkt *packet.Packet, seq uint32, flags uint8, sizePaylo
 	return nil
 }
 
+// takeReady returns a complete SIP message pending in the TCP reassembly
+// buffer of a flow, or nil
+func (s *Source) takeReady(src, dst packet.Address) *packet.Packet {
+	var r *packet.Packet
+	for _, p := range s.tcpReasm {
+		if p.Src.Equals(src) && p.Dst.Equals(dst) {
+			r = p
+			break
+		}
+	}
+	if r == nil {
+		return nil
+	}
+	remove := func() {
+		for i, p := range s.tcpReasm {
+			if p == r {
+				s.tcpReasm = append(s.tcpReasm[:i], s.tcpReasm[i+1:]...)
+				return
+			}
+		}
+	}
+	full := append([]byte(nil), r.Payload...)
+	switch sip.ValidatePacket(r) {
+	case sip.ValidateCompleteSIP:
+		remove()
+		return r
+	case sip.ValidateMultipleSIP:
+		remove()
+		cont := r.Clone()
+		if diff := len(full) - len(r.Payload); diff > 0 && diff < MaxCaptureLen {
+			cont.SetPayload(full[len(r.Payload):])
+			s.tcpReasm = append(s.tcpReasm, cont)
+		}
+		return r
+	}
+	return nil
+}
+
 // wsCheckPacket decodes a WebSocket text frame carrying SIP
 func wsCheckPacket(pkt *packet.Packet) bool {
 	p := pkt.Payload
@@ -695,6 +768,11 @@ func wsCheckPacket(pkt *packet.Packet) bool {
 		return false
 	}
 	if p[0]&0x0f != 0x1 { // text frame
+		return false
+	}
+	// RSV bits must be clear: this also rejects plain SIP requests whose
+	// first letter would look like a text frame ('A'CK, 'C'ANCEL...)
+	if p[0]&0x70 != 0 {
 		return false
 	}
 	masked := p[1]&0x80 != 0
@@ -705,6 +783,16 @@ func wsCheckPacket(pkt *packet.Packet) bool {
 		off += 2
 	case 127:
 		off += 8
+	default:
+		// sngrep only decodes extended length frames. Short frames are
+		// accepted when the declared length matches the payload size.
+		want := off + l
+		if masked {
+			want += 4
+		}
+		if want != len(p) {
+			return false
+		}
 	}
 	if len(p)-off <= 0 {
 		return false
