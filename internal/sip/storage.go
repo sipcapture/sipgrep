@@ -450,7 +450,7 @@ type mediaLine struct {
 	fmtName string
 }
 
-// parseMediaLine parses "m=<type> <port> RTP/xxx <fmt>" (or UDP/xxx) and
+// parseMediaLine parses "m=<type> <port> RTP/xxx <fmt>" (or UDP/xxx, TCP/RTP/xxx) and
 // T.38 fax "m=image <port> udptl t38"
 func parseMediaLine(line string) (mediaLine, bool) {
 	var ml mediaLine
@@ -475,7 +475,9 @@ func parseMediaLine(line string) (mediaLine, bool) {
 		}
 		return ml, true
 	}
-	if !(strings.HasPrefix(f[2], "RTP/") || strings.HasPrefix(f[2], "UDP/")) || len(f[2]) <= 4 {
+	// RTP over TCP (RFC 4571): TCP/RTP/AVP, TCP/RTP/SAVP...
+	proto := strings.TrimPrefix(f[2], "TCP/")
+	if !(strings.HasPrefix(proto, "RTP/") || strings.HasPrefix(proto, "UDP/")) || len(proto) <= 4 {
 		return ml, false
 	}
 	fmtc, ok := scanUint(f[3])
