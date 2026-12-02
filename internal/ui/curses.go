@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/mattn/go-runewidth"
 
 	"github.com/sipcapture/sipgrep/internal/keys"
 	"github.com/sipcapture/sipgrep/internal/setting"
@@ -75,6 +76,17 @@ const (
 
 // ColorPair returns the attribute for a color pair
 func ColorPair(p theme.Pair) Attr { return Attr(p) }
+
+// wideCont marks the cell covered by the right half of a double width rune
+const wideCont rune = -1
+
+// runeWidth returns the number of terminal columns used by r
+func runeWidth(r rune) int {
+	if r < 0x80 {
+		return 1
+	}
+	return runewidth.RuneWidth(r)
+}
 
 type cell struct {
 	r rune
@@ -260,7 +272,15 @@ func (w *Window) AddCh(r rune) bool {
 	if r < 32 && r >= 0 {
 		return w.AddCh('^') && w.AddCh(r+64)
 	}
-	if w.cx >= w.w {
+	width := runeWidth(r)
+	if width == 0 {
+		// combining and other zero width characters are not drawn
+		return true
+	}
+	if w.cx >= w.w || (width == 2 && w.cx+1 >= w.w) {
+		if width == 2 && w.cx < w.w {
+			w.set(w.cy, w.cx, ' ', w.effAttr(w.attr))
+		}
 		w.cx = 0
 		w.cy++
 		if w.cy >= w.h {
@@ -270,6 +290,10 @@ func (w *Window) AddCh(r rune) bool {
 	}
 	w.set(w.cy, w.cx, r, w.effAttr(w.attr))
 	w.cx++
+	if width == 2 {
+		w.set(w.cy, w.cx, wideCont, w.effAttr(w.attr))
+		w.cx++
+	}
 	if w.cx >= w.w {
 		if w.cy+1 >= w.h {
 			w.cx = w.w - 1
@@ -594,8 +618,20 @@ func blit(w *Window) {
 		for x := 0; x < w.w; x++ {
 			c := w.get(y, x)
 			r := c.r
-			if r == 0 {
+			switch {
+			case r == 0:
 				r = ' '
+			case r == wideCont:
+				if x > 0 && runeWidth(w.get(y, x-1).r) == 2 {
+					// drawn by the double width rune on its left
+					continue
+				}
+				r = ' '
+			case r >= 0x80 && runeWidth(r) == 2:
+				if x+1 >= w.w || w.get(y, x+1).r != wideCont {
+					// right half was overwritten or clipped
+					r = ' '
+				}
 			}
 			scr.SetContent(w.x+x, w.y+y, r, nil, styleOf(c.a))
 		}
