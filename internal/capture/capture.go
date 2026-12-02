@@ -682,8 +682,10 @@ func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) 
 	}
 	if !ipFrag {
 		pkt := packet.New(uint8(ipVer), ipProto, src, dst, ipID)
-		pkt.AddFrame(hdr, data)
-		return pkt, data[linkHL+ipHL : caplen]
+		f := pkt.AddFrame(hdr, data)
+		// Return the layer 4 data of the packet's own copy of the frame,
+		// so the payload is not copied again (see SetPayload)
+		return pkt, f.Data[linkHL+ipHL : caplen]
 	}
 
 	// Fragmented packet: find the reassembly entry
