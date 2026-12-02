@@ -12,6 +12,25 @@ the status of the port, how it was tested and the differences from sngrep.
 
 The ngrep based sipgrep 2.x is still available on the `master` branch.
 
+## How we got here (or: the circle is complete)
+
+Once upon a time there was sipgrep. sipgrep inspired
+[sngrep](https://github.com/irontec/sngrep), and sngrep grew up to be the SIP
+tool everybody keeps open in a terminal. Now sipgrep 3.0 is sngrep rewritten
+in Go. The circle is complete, and the snake has politely bitten its own tail.
+
+Why? sngrep is so loved that its issue tracker has turned into a small ocean,
+and its author, Ivan Alonso (Kaian), was swimming in it mostly alone. This
+port is our way of throwing him a lifebuoy and taking some of that load off
+his shoulders, not of taking anything away from him.
+
+A huge thank you to Kaian for years of brilliant work on sngrep. Every call
+flow arrow in here was drawn by him first.
+
+How it started: during the Kamailio Dev Meeting someone said, as a joke,
+that it would be nice to rewrite sngrep in Go. Nobody told us it was a joke,
+so it was done the same evening.
+
 ## Build
 
 Go 1.21 or later is needed.
