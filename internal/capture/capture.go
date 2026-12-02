@@ -49,7 +49,11 @@ import (
 
 // Capture limits
 const (
-	MaxCaptureLen   = 20480
+	// MaxCaptureLen is the biggest frame or reassembled payload handled.
+	// It matches the snaplen: with GRO/LRO or on loopback a captured TCP
+	// segment can be much bigger than the MTU (sngrep uses 20480 and drops
+	// those segments with all the SIP messages they hold).
+	MaxCaptureLen   = MaximumSnaplen
 	MaximumSnaplen  = 262144
 	maxPendingReasm = 1024
 )

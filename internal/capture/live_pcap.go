@@ -25,6 +25,7 @@ package capture
 import (
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/gopacket"
@@ -33,30 +34,59 @@ import (
 )
 
 func openLive(dev string, bufferMB int) (*pcapHandle, int, error) {
+	// The "any" device can't be set in promiscuous mode: libpcap only
+	// returns a warning for it (PCAP_WARNING_PROMISC_NOTSUP), but gopacket
+	// handles every activation warning as an error. Don't ask for it there,
+	// and retry without promiscuous mode on other devices that refuse it.
+	promisc := dev != "any"
+	h, err := activateLive(dev, bufferMB, promisc)
+	if err != nil && promisc {
+		if h2, err2 := activateLive(dev, bufferMB, false); err2 == nil {
+			h, err = h2, nil
+		}
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return &pcapHandle{h}, int(h.LinkType()), nil
+}
+
+// bufferBytes converts a buffer size in MB to the byte count passed to
+// libpcap, which takes a C int: bigger values are capped instead of
+// overflowing into a negative size that libpcap silently ignores.
+func bufferBytes(bufferMB int) int {
+	b := int64(bufferMB) * 1024 * 1024
+	if b > math.MaxInt32 {
+		b = math.MaxInt32
+	}
+	return int(b)
+}
+
+func activateLive(dev string, bufferMB int, promisc bool) (*pcap.Handle, error) {
 	in, err := pcap.NewInactiveHandle(dev)
 	if err != nil {
-		return nil, 0, fmt.Errorf("Couldn't open device %s: %v", dev, err)
+		return nil, fmt.Errorf("Couldn't open device %s: %v", dev, err)
 	}
 	defer in.CleanUp()
 	if err := in.SetSnapLen(MaximumSnaplen); err != nil {
-		return nil, 0, fmt.Errorf("Error setting snaplen on %s: %v", dev, err)
+		return nil, fmt.Errorf("Error setting snaplen on %s: %v", dev, err)
 	}
-	if err := in.SetPromisc(true); err != nil {
-		return nil, 0, fmt.Errorf("Error setting promiscuous mode on %s: %v", dev, err)
+	if err := in.SetPromisc(promisc); err != nil {
+		return nil, fmt.Errorf("Error setting promiscuous mode on %s: %v", dev, err)
 	}
 	if err := in.SetTimeout(time.Second); err != nil {
-		return nil, 0, fmt.Errorf("Error setting capture timeout on %s: %v", dev, err)
+		return nil, fmt.Errorf("Error setting capture timeout on %s: %v", dev, err)
 	}
 	if bufferMB > 0 {
-		if err := in.SetBufferSize(bufferMB * 1024 * 1024); err != nil {
-			return nil, 0, fmt.Errorf("Error setting capture buffer size on %s: %v", dev, err)
+		if err := in.SetBufferSize(bufferBytes(bufferMB)); err != nil {
+			return nil, fmt.Errorf("Error setting capture buffer size on %s: %v", dev, err)
 		}
 	}
 	h, err := in.Activate()
 	if err != nil {
-		return nil, 0, fmt.Errorf("Couldn't activate capture: %v", err)
+		return nil, fmt.Errorf("Couldn't activate capture: %v", err)
 	}
-	return &pcapHandle{h}, int(h.LinkType()), nil
+	return h, nil
 }
 
 // pcapHandle wraps a libpcap handle
