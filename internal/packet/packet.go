@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 )
 
 // Type of a stored packet
@@ -175,13 +176,32 @@ func (p *Packet) FreeFrames() {
 	}
 }
 
-// SetPayload stores a copy of the payload
+// SetPayload stores the payload. A payload inside the data of one of the
+// packet frames (which are copies owned by the packet) is kept as a slice
+// of it, any other is copied: most packets are a single frame, and this
+// saves a second copy of every message.
 func (p *Packet) SetPayload(payload []byte) {
 	if payload == nil {
 		p.Payload = nil
 		return
 	}
+	for _, f := range p.Frames {
+		if within(payload, f.Data) {
+			p.Payload = payload[:len(payload):len(payload)]
+			return
+		}
+	}
 	p.Payload = append([]byte(nil), payload...)
+}
+
+// within tells if b lies inside the memory of buf
+func within(b, buf []byte) bool {
+	if len(b) == 0 || len(buf) == 0 {
+		return false
+	}
+	start := uintptr(unsafe.Pointer(unsafe.SliceData(buf)))
+	p := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
+	return p >= start && p+uintptr(len(b)) <= start+uintptr(len(buf))
 }
 
 // Time returns the timestamp of the first frame of the packet
