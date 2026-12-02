@@ -67,6 +67,48 @@ jobs:
           name: sipgrep-cross
           path: dist/*
 
+  # Windows: the tests, and the released .exe of the cross job, which
+  # captures with Npcap loaded at run time. Npcap is not installed here (its
+  # free edition has no unattended installer and may not be redistributed),
+  # so the live capture tests skip and the binary must say Npcap is missing.
+  windows:
+    needs: [cross]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # golden files are compared byte for byte
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: go vet -composites=false ./...
+      - run: go test ./...
+      - run: go test -v -run 'Npcap|FindDevice' ./internal/capture/
+      - uses: actions/download-artifact@v4
+        with:
+          name: sipgrep-cross
+          path: dist
+      - name: check the release binaries
+        run: |
+          for a in amd64 386; do
+            exe=dist/sipgrep-windows-$a.exe
+            $exe -V
+            $exe -V | grep -q 'Npcap live capture support (Npcap not installed'
+            $exe -F -N -q -I testdata/aaa.pcap -T out.txt
+            cmp out.txt testdata/golden/aaa.txt
+            # a capture filter of a file, compiled without Npcap
+            $exe -F -N -q -I testdata/aaa.pcap -T out2.txt . udp
+            cmp out2.txt testdata/golden/aaa.txt
+            $exe -F -N -q -I testdata/aaa.pcap -T out2.txt . udp port 1
+            ! test -s out2.txt
+            ! $exe -F -N -q -d any -T out3.txt 2> err.txt
+            cat err.txt
+            grep -q 'Npcap is not installed' err.txt
+          done
+
   # the static build with libpcap from source still works (not released)
   static-libpcap:
     runs-on: ubuntu-latest
@@ -141,7 +183,7 @@ jobs:
     # without it the cross binaries would be attached only when cross
     # happened to finish first (its linux-amd64/arm64 are the same build as
     # static's)
-    needs: [test, static, cross]
+    needs: [test, static, cross, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

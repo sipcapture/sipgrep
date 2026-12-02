@@ -18,7 +18,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build !cgo && (libpcap || !(linux || darwin || freebsd || openbsd || netbsd || dragonfly))
+//go:build (libpcap || !(linux || darwin || freebsd || openbsd || netbsd || dragonfly)) && !((cgo && !windows) || (windows && (amd64 || 386)))
 
 package capture
 
@@ -31,7 +31,9 @@ import (
 var errNoPcap = errors.New("live capture on this system requires libpcap (build with CGO_ENABLED=1)")
 
 // Without cgo on systems that have no capture of our own, or with -tags
-// libpcap and no cgo: files and HEP only.
+// libpcap and no cgo: files and HEP only. Windows on amd64 and 386 captures
+// with Npcap without cgo (live_pcap_windows.go); gopacket has no Npcap
+// bindings for Windows on arm64.
 
 type pcapHandle struct{}
 
