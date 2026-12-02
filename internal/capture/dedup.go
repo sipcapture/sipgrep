@@ -40,17 +40,39 @@ const dedupWindow = 10 * time.Millisecond
 type dedup struct {
 	mu     sync.Mutex
 	seed   maphash.Seed
-	seen   map[uint64]time.Time
+	seen   map[uint64][]time.Time
 	recent []dedupEntry
+	// keep, when set, is how long a key is remembered after it arrived
+	// (by the clock of this host). Without it keys are forgotten by the
+	// packet timestamps, which only works when packets arrive in time
+	// order.
+	keep time.Duration
+	now  func() time.Time
 }
 
 type dedupEntry struct {
-	key uint64
-	ts  time.Time
+	key     uint64
+	ts      time.Time
+	arrival time.Time
 }
 
+// dedupMaxKeys caps the remembered keys
+const dedupMaxKeys = 1 << 20
+
+// hepDedupKeep is how long a HEP packet is remembered. Capture agents
+// send packets with their own timestamps, and one agent may lag behind
+// another (buffering, a TCP reconnection, or pcap files replayed with -H
+// as fast as possible), so HEP keys are forgotten by arrival time.
+const hepDedupKeep = 5 * time.Second
+
 func newDedup() *dedup {
-	return &dedup{seed: maphash.MakeSeed(), seen: map[uint64]time.Time{}}
+	return &dedup{seed: maphash.MakeSeed(), seen: map[uint64][]time.Time{}, now: time.Now}
+}
+
+func newHEPDedup() *dedup {
+	d := newDedup()
+	d.keep = hepDedupKeep
+	return d
 }
 
 // duplicate returns true when an identical network layer packet was seen
@@ -108,19 +130,26 @@ func (d *dedup) duplicateHEP(pkt *packet.Packet) bool {
 func (d *dedup) seenKey(key uint64, ts time.Time, window time.Duration) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	var now time.Time
+	if d.keep > 0 {
+		now = d.now()
+	}
 	// Forget packets older than the window (packets of several sources may
-	// arrive a bit out of order, so keep some slack)
-	for len(d.recent) > 0 && ts.Sub(d.recent[0].ts) > 4*window {
+	// arrive a bit out of order, so keep some slack), or that arrived
+	// longer than keep ago
+	for len(d.recent) > 0 && (len(d.recent) >= dedupMaxKeys ||
+		(d.keep == 0 && ts.Sub(d.recent[0].ts) > 4*window) ||
+		(d.keep > 0 && now.Sub(d.recent[0].arrival) > d.keep)) {
 		e := d.recent[0]
-		if d.seen[e.key].Equal(e.ts) {
-			delete(d.seen, e.key)
-		}
+		d.forget(e.key, e.ts)
 		d.recent = d.recent[1:]
 	}
 	if len(d.recent) == 0 {
 		d.recent = nil
 	}
-	if prev, ok := d.seen[key]; ok {
+	// The same key may have several times: SIP retransmissions of one
+	// agent arrive before the copies of a lagging one
+	for _, prev := range d.seen[key] {
 		diff := ts.Sub(prev)
 		if diff < 0 {
 			diff = -diff
@@ -129,7 +158,23 @@ func (d *dedup) seenKey(key uint64, ts time.Time, window time.Duration) bool {
 			return true
 		}
 	}
-	d.seen[key] = ts
-	d.recent = append(d.recent, dedupEntry{key, ts})
+	d.seen[key] = append(d.seen[key], ts)
+	d.recent = append(d.recent, dedupEntry{key, ts, now})
 	return false
+}
+
+// forget removes the time ts of key
+func (d *dedup) forget(key uint64, ts time.Time) {
+	times := d.seen[key]
+	for i, t := range times {
+		if t.Equal(ts) {
+			times = append(times[:i], times[i+1:]...)
+			break
+		}
+	}
+	if len(times) == 0 {
+		delete(d.seen, key)
+	} else {
+		d.seen[key] = times
+	}
 }

@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/google/gopacket"
@@ -39,16 +41,54 @@ func openLive(dev string, bufferMB int) (*pcapHandle, int, error) {
 	// handles every activation warning as an error. Don't ask for it there,
 	// and retry without promiscuous mode on other devices that refuse it.
 	promisc := dev != "any"
-	h, err := activateLive(dev, bufferMB, promisc)
+	buffer := 0
+	if bufferMB > 0 {
+		buffer = bufferBytes(bufferMB)
+	}
+	h, err := activateLive(dev, buffer, promisc)
 	if err != nil && promisc {
-		if h2, err2 := activateLive(dev, bufferMB, false); err2 == nil {
+		if h2, err2 := activateLive(dev, buffer, false); err2 == nil {
 			h, err = h2, nil
+		} else if isNoMemory(err2) {
+			promisc, err = false, err2
+		}
+	}
+	// The kernel may refuse the memory of the capture ring (sngrep #426:
+	// "can't mmap rx ring: Cannot allocate memory"), with a big -B or on
+	// small or busy hosts. Retry with half the buffer each time.
+	if err != nil && isNoMemory(err) {
+		size := buffer
+		if size == 0 {
+			size = defaultBufferBytes
+		}
+		for size /= 2; err != nil && isNoMemory(err) && size >= minBufferBytes; size /= 2 {
+			if h, err = activateLive(dev, size, promisc); err == nil {
+				fmt.Fprintf(os.Stderr, "Warning: capture buffer of %s reduced to %d KB: not enough memory\n", dev, size/1024)
+			}
 		}
 	}
 	if err != nil {
 		return nil, 0, err
 	}
 	return &pcapHandle{h}, int(h.LinkType()), nil
+}
+
+const (
+	// defaultBufferBytes is the libpcap default buffer size on Linux
+	defaultBufferBytes = 2 * 1024 * 1024
+	// minBufferBytes is the smallest buffer tried when memory is short
+	minBufferBytes = 128 * 1024
+)
+
+// isNoMemory tells if a capture can't be activated for lack of memory
+// for its buffer
+func isNoMemory(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := strings.ToLower(err.Error())
+	return strings.Contains(e, "cannot allocate memory") || strings.Contains(e, "out of memory") ||
+		strings.Contains(e, "rx ring") || strings.Contains(e, "enomem")
 }
 
 // bufferBytes converts a buffer size in MB to the byte count passed to
@@ -62,7 +102,9 @@ func bufferBytes(bufferMB int) int {
 	return int(b)
 }
 
-func activateLive(dev string, bufferMB int, promisc bool) (*pcap.Handle, error) {
+// activateLive opens dev with a buffer of the given bytes (0 = libpcap
+// default)
+func activateLive(dev string, buffer int, promisc bool) (*pcap.Handle, error) {
 	in, err := pcap.NewInactiveHandle(dev)
 	if err != nil {
 		return nil, fmt.Errorf("Couldn't open device %s: %v", dev, err)
@@ -77,8 +119,8 @@ func activateLive(dev string, bufferMB int, promisc bool) (*pcap.Handle, error) 
 	if err := in.SetTimeout(time.Second); err != nil {
 		return nil, fmt.Errorf("Error setting capture timeout on %s: %v", dev, err)
 	}
-	if bufferMB > 0 {
-		if err := in.SetBufferSize(bufferBytes(bufferMB)); err != nil {
+	if buffer > 0 {
+		if err := in.SetBufferSize(buffer); err != nil {
 			return nil, fmt.Errorf("Error setting capture buffer size on %s: %v", dev, err)
 		}
 	}
