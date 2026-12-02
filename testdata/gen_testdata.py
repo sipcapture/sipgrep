@@ -5,7 +5,10 @@ Usage: gen_testdata.py OUTDIR
 
 Creates rtp.pcap, tcp.pcap, ws.pcap, vlan.pcap, sll.pcap, esp.pcap and,
 when the openssl command is available, tls.pcap + tls.key (SIP over TLS
-1.2 with RSA key exchange, so it can be decrypted with the private key).
+1.2 with RSA key exchange, so it can be decrypted with the private key),
+tls_resume_*.pcap (resumed RSA sessions) and tls12_*/tls13_* captures with
+their .keylog files ((EC)DHE and TLS 1.3, decrypted with the key log only;
+tls13_dsb.pcapng embeds the key log in a Decryption Secrets Block).
 """
 import os
 import ssl
@@ -59,6 +62,21 @@ class Capture:
     def tcp(self, t, src, sport, dst, dport, seq, ack, flags, payload=b''):
         h = struct.pack('!HHIIBBHHH', sport, dport, seq, ack, 5 << 4, flags, 65535, 0, 0)
         self.ipv4(t, src, dst, 6, h + payload)
+
+    def write_ng(self, path, keylog=b''):
+        """pcapng with the TLS key log in a Decryption Secrets Block"""
+        def block(typ, body):
+            body += b'\0' * (-len(body) % 4)
+            return struct.pack('<II', typ, len(body) + 12) + body + struct.pack('<I', len(body) + 12)
+        self.pkts.sort(key=lambda p: p[0])
+        with open(path, 'wb') as f:
+            f.write(block(0x0A0D0D0A, struct.pack('<IHHq', 0x1A2B3C4D, 1, 0, -1)))
+            f.write(block(1, struct.pack('<HHI', self.link, 0, 65535)))
+            if keylog:
+                f.write(block(0x0A, struct.pack('<II', 0x544c534b, len(keylog)) + keylog))
+            for t, d in self.pkts:
+                us = int(round(t * 1e6))
+                f.write(block(6, struct.pack('<IIIII', 0, us >> 32, us & 0xffffffff, len(d), len(d)) + d))
 
     def write(self, path):
         self.pkts.sort(key=lambda p: p[0])
@@ -221,7 +239,14 @@ def gen_esp(path):
     c.write(path)
 
 
-def gen_tls(path, keypath, ciphers='AES128-SHA', options=(1 << 0) | (1 << 19), newkey=True):
+def gen_tls(path, keypath, ciphers='AES128-SHA', options=(1 << 0) | (1 << 19), newkey=True,
+            tls13=False, keylog=None, resume=None, pcapng=False):
+    """SIP dialog over TLS from 10.0.0.1:40000 to 10.0.0.2:5061.
+
+    keylog: write the client secrets to this file (SSLKEYLOGFILE format);
+    with pcapng the secrets are embedded in the file instead.
+    resume: 'id' or 'ticket': a first connection from port 40002 creates a
+    TLS 1.2 session that the dialog connection resumes."""
     tmp = tempfile.mkdtemp()
     cert = os.path.join(tmp, 'cert.pem')
     if newkey:
@@ -231,44 +256,69 @@ def gen_tls(path, keypath, ciphers='AES128-SHA', options=(1 << 0) | (1 << 19), n
                     '-days', '3650', '-subj', '/CN=sipgrep-test'], check=True, capture_output=True)
     sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     sctx.load_cert_chain(cert, keypath)
+    if ciphers.startswith('DHE-'):
+        dh = os.path.join(tmp, 'dh.pem')
+        subprocess.run(['openssl', 'genpkey', '-genparam', '-algorithm', 'DH', '-pkeyopt',
+                        'group:ffdhe2048', '-out', dh], check=True, capture_output=True)
+        sctx.load_dh_params(dh)
     cctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     cctx.check_hostname = False
     cctx.verify_mode = ssl.CERT_NONE
+    klog = keylog
+    if pcapng:
+        klog = os.path.join(tmp, 'keys.log')
+    if klog:
+        if os.path.exists(klog):
+            os.unlink(klog)
+        cctx.keylog_filename = klog
     for ctx in (sctx, cctx):
-        ctx.maximum_version = ssl.TLSVersion.TLSv1_2
-        ctx.set_ciphers(ciphers + ':@SECLEVEL=0')
+        if tls13:
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        else:
+            ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+            ctx.set_ciphers(ciphers + ':@SECLEVEL=0')
         # options: 1 << 0 disables extended master secret, 1 << 19
         # disables encrypt-then-mac (OpenSSL SSL_OP_NO_* bits)
-        ctx.options |= options | ssl.OP_NO_TICKET
-    cin, cout, sin, sout = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
-    cli = cctx.wrap_bio(cin, cout, server_side=False)
-    srv = sctx.wrap_bio(sin, sout, server_side=True)
+        ctx.options |= options
+        if resume != 'ticket':
+            ctx.options |= ssl.OP_NO_TICKET
     c = Capture()
-    seq = {A: 1000, B: 5000}
-    t = [T0 - 0.5]
-    c.tcp(T0 - 0.6, A, 40000, B, 5061, 999, 0, 0x02)
-    c.tcp(T0 - 0.59, B, 5061, A, 40000, 4999, 1000, 0x12)
-    c.tcp(T0 - 0.58, A, 40000, B, 5061, 1000, 5000, 0x10)
 
-    def flush():
-        moved = False
-        for bio, s, d, sport, dport, peer in ((cout, A, B, 40000, 5061, sin), (sout, B, A, 5061, 40000, cin)):
-            data = bio.read()
-            if data:
-                o = B if s == A else A
-                c.tcp(t[0], s, sport, d, dport, seq[s], seq[o], 0x18, data)
-                seq[s] += len(data)
-                t[0] += 0.001
-                peer.write(data)
-                moved = True
-        return moved
+    def connect(cport, t, session=None):
+        cin, cout, sin, sout = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+        cli = cctx.wrap_bio(cin, cout, server_side=False, session=session)
+        srv = sctx.wrap_bio(sin, sout, server_side=True)
+        seq = {A: 1000, B: 5000}
+        c.tcp(t - 0.1, A, cport, B, 5061, 999, 0, 0x02)
+        c.tcp(t - 0.09, B, 5061, A, cport, 4999, 1000, 0x12)
+        c.tcp(t - 0.08, A, cport, B, 5061, 1000, 5000, 0x10)
+        tt = [t]
 
-    for side in (cli, srv) * 10:
-        try:
-            side.do_handshake()
-        except ssl.SSLWantReadError:
-            pass
-        flush()
+        def flush():
+            for bio, s, d, sport, dport, peer in ((cout, A, B, cport, 5061, sin), (sout, B, A, 5061, cport, cin)):
+                data = bio.read()
+                if data:
+                    o = B if s == A else A
+                    c.tcp(tt[0], s, sport, d, dport, seq[s], seq[o], 0x18, data)
+                    seq[s] += len(data)
+                    tt[0] += 0.001
+                    peer.write(data)
+
+        for side in (cli, srv) * 10:
+            try:
+                side.do_handshake()
+            except ssl.SSLWantReadError:
+                pass
+            flush()
+        return cli, srv, tt, flush
+
+    if resume:
+        cli, srv, tt, flush = connect(40002, T0 - 2)
+        sess = cli.session
+        cli, srv, t, flush = connect(40000, T0 - 0.5, session=sess)
+        assert cli.session_reused, 'session not resumed'
+    else:
+        cli, srv, t, flush = connect(40000, T0 - 0.5)
 
     def send(tt, s, d, p):
         t[0] = tt
@@ -280,10 +330,49 @@ def gen_tls(path, keypath, ciphers='AES128-SHA', options=(1 << 0) | (1 << 19), n
         except ssl.SSLWantReadError:
             pass
     dialog(c, send)
-    c.write(path)
+    if pcapng:
+        with open(klog, 'rb') as f:
+            c.write_ng(path, f.read())
+    else:
+        c.write(path)
+
+
+def gen_tls_keylog(out):
+    """SIP over TLS decrypted with key log files (no private key)"""
+    key = os.path.join(out, 'tls_keylog.key')
+    first = True
+    for name, ciphers in (('ecdhe_gcm', 'ECDHE-RSA-AES128-GCM-SHA256'),
+                          ('ecdhe_cbc', 'ECDHE-RSA-AES256-SHA384'),
+                          ('ecdhe_chacha', 'ECDHE-RSA-CHACHA20-POLY1305'),
+                          ('dhe_gcm', 'DHE-RSA-AES256-GCM-SHA384')):
+        gen_tls(os.path.join(out, f'tls12_{name}.pcap'), key, ciphers, 0, newkey=first,
+                keylog=os.path.join(out, f'tls12_{name}.keylog'))
+        first = False
+    # TLS 1.3 cipher suites can only be chosen with the OpenSSL config
+    for name, suite in (('aes128', 'TLS_AES_128_GCM_SHA256'), ('aes256', 'TLS_AES_256_GCM_SHA384'),
+                        ('chacha', 'TLS_CHACHA20_POLY1305_SHA256')):
+        conf = os.path.join(tempfile.mkdtemp(), 'openssl.cnf')
+        with open(conf, 'w') as f:
+            f.write('openssl_conf = c\n[c]\nssl_conf = s\n[s]\nsystem_default = d\n'
+                    f'[d]\nCiphersuites = {suite}\n')
+        subprocess.run([sys.executable, __file__, '--tls13', os.path.join(out, f'tls13_{name}.pcap'),
+                        key, os.path.join(out, f'tls13_{name}.keylog')],
+                       check=True, env=dict(os.environ, OPENSSL_CONF=conf))
+    gen_tls(os.path.join(out, 'tls13_dsb.pcapng'), key, tls13=True, pcapng=True, newkey=False)
+    os.unlink(key)
+
+
+def gen_tls_resume(out):
+    """TLS 1.2 RSA sessions resumed by session ID and session ticket"""
+    key = os.path.join(out, 'tls.key')
+    gen_tls(os.path.join(out, 'tls_resume_id.pcap'), key, newkey=False, resume='id')
+    gen_tls(os.path.join(out, 'tls_resume_ticket.pcap'), key, newkey=False, resume='ticket')
 
 
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == '--tls13':
+        gen_tls(sys.argv[2], sys.argv[3], newkey=False, tls13=True, keylog=sys.argv[4])
+        return
     out = sys.argv[1] if len(sys.argv) > 1 else '.'
     gen_rtp(os.path.join(out, 'rtp.pcap'))
     gen_tcp(os.path.join(out, 'tcp.pcap'))
@@ -297,6 +386,8 @@ def main():
     gen_tls(os.path.join(out, 'tls_ems_etm.pcap'), key, 'AES256-SHA256', 0, newkey=False)
     gen_tls(os.path.join(out, 'tls_gcm.pcap'), key, 'AES256-GCM-SHA384', 0, newkey=False)
     gen_tls(os.path.join(out, 'tls_gcm128.pcap'), key, 'AES128-GCM-SHA256', 0, newkey=False)
+    gen_tls_resume(out)
+    gen_tls_keylog(out)
 
 
 if __name__ == '__main__':

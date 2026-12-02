@@ -114,6 +114,7 @@ type config struct {
 	dumpFile   string
 	dumpInfo   os.FileInfo
 	sources    []*Source
+	dedup      *dedup
 }
 
 var (
@@ -129,6 +130,10 @@ func Init(limit int, rtpCapture, rotate bool, bufferSize int) {
 	cfg.rtpCapture = rtpCapture
 	cfg.rotate = rotate
 	cfg.paused.Store(false)
+	cfg.dedup = nil
+	if setting.Enabled(setting.CaptureDedup) {
+		cfg.dedup = newDedup()
+	}
 	switch {
 	case setting.HasValue(setting.CaptureStorage, "none"):
 		cfg.storage = StorageNone
@@ -211,7 +216,8 @@ func Offline(infile string) error {
 	}
 	peek, _ := r.(*bufio.Reader).Peek(4)
 	if len(peek) == 4 && binary.LittleEndian.Uint32(peek) == 0x0A0D0D0A {
-		ng, err := pcapgo.NewNgReader(r, pcapgo.DefaultNgReaderOptions)
+		// TLS secrets embedded in the file are added to the key log
+		ng, err := pcapgo.NewNgReader(newNgSecretsReader(r), pcapgo.DefaultNgReaderOptions)
 		if err != nil {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
@@ -415,6 +421,10 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 	if len(raw) > MaxCaptureLen {
 		return
 	}
+	// The same packet captured on several interfaces (sngrep #505)
+	if cfg.dedup != nil && linkHL < len(raw) && cfg.dedup.duplicate(hdr.Timestamp, raw[linkHL:]) {
+		return
+	}
 	pkt, l4 := s.reasmIP(hdr, raw, link, linkHL)
 	if pkt == nil {
 		return
@@ -456,7 +466,7 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 		if pkt = s.reasmTCP(pkt, seq, flags, len(payload)); pkt == nil {
 			return
 		}
-		if cfg.keyfile != "" {
+		if tlsEnabled() {
 			tlsProcessSegment(pkt, flags)
 		}
 		wsCheckPacket(pkt)

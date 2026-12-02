@@ -26,6 +26,7 @@ behaves differently on purpose.
 | SIP over WebSocket (WS/WSS) | `capture.c` | `internal/capture` | done |
 | SIP inside IPsec ESP with NULL encryption (`-P`) | `capture.c` | `internal/capture` | done |
 | TLS decryption with RSA private key (`-k`) | `capture_openssl.c`, `capture_gnutls.c` | `internal/capture` | done (pure Go, no OpenSSL) |
+| TLS decryption with a key log (`--keylog`, SSLKEYLOGFILE, pcapng secrets) | (new) | `internal/capture/tls_keylog.go` | done: TLS 1.0-1.3, (EC)DHE, ChaCha20 |
 | HEP/EEP v2 and v3 send (`-H`) and listen (`-L`, UDP and TCP) | `capture_eep.c` | `internal/capture` | done |
 | SIP parsing, dialogs, call states, X-Call-ID, retransmissions | `sip.c`, `sip_call.c`, `sip_msg.c` | `internal/sip` | done |
 | SDP and RTP/RTCP streams, RTP stats, RFC4733 telephone events | `sip.c`, `media.c`, `rtp.c` | `internal/sip` | done |
@@ -67,6 +68,9 @@ used by sngrep, so each panel stays close to its C version.
   extended master secret and encrypt-then-mac, AES256-GCM-SHA384,
   AES128-GCM-SHA256) are fully decrypted. sngrep 1.10.0 decrypts none of
   them (see below).
+  Key log captures (ECDHE AES-GCM, AES-CBC-SHA384 and ChaCha20, DHE
+  AES-GCM, the three TLS 1.3 suites and a pcapng with a Decryption Secrets
+  Block) and resumed RSA sessions (session ID and ticket) are decrypted too.
 - `go test -race ./...` and `go vet`.
 
 ## Differences from sngrep 1.10.0
@@ -78,7 +82,13 @@ Bug fixes and improvements:
   records is concatenated, and AES-CBC-SHA256 (0x3C, 0x3D) and
   AES128-GCM-SHA256 (0x9C) ciphers, the extended master secret (RFC 7627)
   and encrypt-then-mac (RFC 7366) are supported. TLS 1.3 and (EC)DHE key
-  exchanges still can't be decrypted with a private key, as in sngrep.
+  exchanges can't be decrypted with a private key, but can with a key log
+  (`--keylog file` or `capture.keylog` in the configuration, NSS
+  SSLKEYLOGFILE format, read again as the application appends to it; key
+  logs embedded in pcapng files are used too). Resumed sessions (session ID
+  and session ticket) reuse the keys of the connection that created them,
+  TLS records split across TCP segments are joined, and connections whose
+  TCP handshake was not captured are decrypted when the TLS handshake was.
 - **RTCP**: report blocks of sender reports are read at the right offset
   (sngrep reads them 4 bytes late because of C struct padding, showing the
   highest sequence as cumulative lost and so on).
