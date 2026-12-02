@@ -114,6 +114,7 @@ type config struct {
 	dumpFile   string
 	dumpInfo   os.FileInfo
 	sources    []*Source
+	dedup      *dedup
 }
 
 var (
@@ -129,6 +130,10 @@ func Init(limit int, rtpCapture, rotate bool, bufferSize int) {
 	cfg.rtpCapture = rtpCapture
 	cfg.rotate = rotate
 	cfg.paused.Store(false)
+	cfg.dedup = nil
+	if setting.Enabled(setting.CaptureDedup) {
+		cfg.dedup = newDedup()
+	}
 	switch {
 	case setting.HasValue(setting.CaptureStorage, "none"):
 		cfg.storage = StorageNone
@@ -413,6 +418,10 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 		}
 	}
 	if len(raw) > MaxCaptureLen {
+		return
+	}
+	// The same packet captured on several interfaces (sngrep #505)
+	if cfg.dedup != nil && linkHL < len(raw) && cfg.dedup.duplicate(hdr.Timestamp, raw[linkHL:]) {
 		return
 	}
 	pkt, l4 := s.reasmIP(hdr, raw, link, linkHL)
