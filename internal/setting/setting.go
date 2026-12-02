@@ -96,6 +96,7 @@ const (
 	CaptureESP
 	CaptureStorage
 	CaptureRotate
+	CaptureDedup
 	SIPNoIncomplete
 	SIPHeaderXCID
 	SIPCalls
@@ -139,6 +140,7 @@ const (
 	EEPListenPort
 	EEPListenPass
 	EEPListenUUID
+	CaptureKeylog
 	CFReinvite
 	CFHideTCPRetrans
 	CFMergeAlias
@@ -178,6 +180,7 @@ var settings = []Setting{
 	{CaptureESP, "capture.esp", FmtEnum, Off, enumOnOff},
 	{CaptureStorage, "capture.storage", FmtEnum, "memory", enumStorage},
 	{CaptureRotate, "capture.rotate", FmtEnum, Off, enumOnOff},
+	{CaptureDedup, "capture.dedup", FmtEnum, On, enumOnOff},
 	{SIPNoIncomplete, "sip.noincomplete", FmtEnum, On, enumOnOff},
 	{SIPHeaderXCID, "sip.xcid", FmtString, "X-Call-ID|X-CID", nil},
 	{SIPCalls, "sip.calls", FmtEnum, Off, enumOnOff},
@@ -221,6 +224,7 @@ var settings = []Setting{
 	{EEPListenPort, "eep.listen.port", FmtNumber, "9060", nil},
 	{EEPListenPass, "eep.listen.pass", FmtString, "", nil},
 	{EEPListenUUID, "eep.listen.uuid", FmtEnum, Off, enumOnOff},
+	{CaptureKeylog, "capture.keylog", FmtString, "", nil},
 	{CFReinvite, "cf.reinvite", FmtEnum, On, enumOnOff},
 	{CFHideTCPRetrans, "cf.hidetcpretrans", FmtEnum, On, enumOnOff},
 	{CFMergeAlias, "cf.mergealias", FmtEnum, Off, enumOnOff},

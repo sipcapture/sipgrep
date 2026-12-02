@@ -64,6 +64,7 @@ func settingsEntries() []*settingsEntry {
 		e(1, setting.CaptureLimit, "Max dialogs * ............................."),
 		e(1, setting.CaptureDevice, "Capture device * .........................."),
 		e(1, setting.SIPNoIncomplete, "Capture full transactions ................."),
+		e(1, setting.CaptureDedup, "Drop duplicated packets ..................."),
 		e(1, setting.SavePath, "Default Save path ........................."),
 		e(2, setting.CFForceRaw, "Show message preview panel ................"),
 		e(2, setting.CFHighlight, "Selected message highlight ................"),
