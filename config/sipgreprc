@@ -88,6 +88,15 @@
 ##    - convdur
 ##    - totaldur
 ##    - codec
+##    - attest    (STIR/SHAKEN attestation of the Identity header)
+##    - idorig    (STIR/SHAKEN originating number)
+##    - iddest    (STIR/SHAKEN destination numbers)
+##    - hdr:Name  (value of any SIP header, e.g. hdr:X-Tenant or
+##                 hdr:P-Asserted-Identity: first message that has it)
+##
+## Header columns can also be added in the column selection screen (F10,
+## Tab). Headers listed here are offered there even when not displayed:
+# set cl.headers X-Tenant,P-Asserted-Identity
 ##
 ## Examples:
 # set cl.column0 sipfrom
@@ -133,3 +142,18 @@
 ##-----------------------------------------------------------------------------
 ## Uncomment to define custom b_leg correlation header
 # set sip.xcid X-Call-ID|X-CID
+
+##-----------------------------------------------------------------------------
+## Keep only the given number of transactions (CSeq numbers) per dialog. The
+## first transaction is always kept; older ones are dropped. Useful for long
+## dialogs (keepalive OPTIONS, NOTIFY). 0 keeps all.
+# set sip.maxtransactions 50
+
+##-----------------------------------------------------------------------------
+## Don't parse RTP/RTCP packets (same as --no-rtp): less CPU on busy links,
+## no media in call flow.
+# set rtp.parse off
+
+## Match RTP/RTCP/T.38 to SDP by port when the addresses don't match, for
+## media through NAT or a DMZ (both SDP addresses differ from the real ones).
+# set rtp.portmatch on

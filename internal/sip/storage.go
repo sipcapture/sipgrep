@@ -126,6 +126,7 @@ func Init(limit int, onlyCalls, noIncomplete bool) {
 	calls.regCL = regexp.MustCompile(`(?im)^(Content-Length|l)[ \t]*:[ \t]*([0-9]+) *\r$`)
 	calls.regReason = regexp.MustCompile(`(?i)Reason: *[^\r\n]*;text="([^\r\n]+)"`)
 	calls.regWarning = regexp.MustCompile(`(?i)Warning: *([0-9]*)`)
+	AttrRegisterHeaders(setting.Value(setting.CLHeaders))
 }
 
 func (l *CallList) activeExpire(now time.Time) {
@@ -345,6 +346,9 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 			l.active = append(l.active, call)
 		}
 	}
+	if max := setting.IntValue(setting.SIPMaxTransactions); max > 0 {
+		call.trimTransactions(max)
+	}
 	l.activeExpire(msg.Time())
 	if newcall {
 		l.insertSorted(call)
@@ -437,28 +441,49 @@ func scanUint(s string) (uint64, bool) {
 	return n, true
 }
 
-// parseMediaLine parses "m=<type> <port> RTP/xxx <fmt>" (or UDP/xxx)
-func parseMediaLine(line string) (string, uint16, uint32, bool) {
+// mediaLine is a parsed SDP m= line
+type mediaLine struct {
+	mtype   string
+	port    uint16
+	proto   string
+	fmtCode uint32
+	fmtName string
+}
+
+// parseMediaLine parses "m=<type> <port> RTP/xxx <fmt>" (or UDP/xxx) and
+// T.38 fax "m=image <port> udptl t38"
+func parseMediaLine(line string) (mediaLine, bool) {
+	var ml mediaLine
 	f := strings.Fields(line[2:])
 	if len(f) < 4 {
-		return "", 0, 0, false
+		return ml, false
 	}
-	mtype := f[0]
-	if len(mtype) > MediaTypeLen {
-		return "", 0, 0, false
+	ml.mtype = f[0]
+	if len(ml.mtype) > MediaTypeLen {
+		return ml, false
 	}
 	port, err := strconv.ParseUint(f[1], 10, 16)
 	if err != nil {
-		return "", 0, 0, false
+		return ml, false
+	}
+	ml.port = uint16(port)
+	ml.proto = f[2]
+	if strings.EqualFold(f[2], "udptl") {
+		ml.fmtName = f[3]
+		if len(ml.fmtName) > 29 {
+			ml.fmtName = ml.fmtName[:29]
+		}
+		return ml, true
 	}
 	if !(strings.HasPrefix(f[2], "RTP/") || strings.HasPrefix(f[2], "UDP/")) || len(f[2]) <= 4 {
-		return "", 0, 0, false
+		return ml, false
 	}
 	fmtc, ok := scanUint(f[3])
 	if !ok {
-		return "", 0, 0, false
+		return ml, false
 	}
-	return mtype, uint16(port), uint32(fmtc), true
+	ml.fmtCode = uint32(fmtc)
+	return ml, true
 }
 
 func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
@@ -470,9 +495,14 @@ func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
 	var dst, src packet.Address
 	var rtpStream, rtcpStream, msgRTPStream *Stream
 	var media *Media
+	parseRTP := !setting.Disabled(setting.RTPParse)
 	addStream := func(s **Stream) {
 		if *s != nil {
-			if call.findStream(src, (*s).Dst) == nil {
+			if (*s).UDPTL {
+				if call.findUDPTLStream(src, (*s).Dst, true) == nil {
+					call.AddStream(*s)
+				}
+			} else if call.findStream(src, (*s).Dst) == nil {
 				call.AddStream(*s)
 			}
 			*s = nil
@@ -482,23 +512,33 @@ func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
 	for _, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "m="):
-			mtype, port, pref, ok := parseMediaLine(line)
+			ml, ok := parseMediaLine(line)
 			if !ok {
 				break
 			}
-			dst.Port = port
+			dst.Port = ml.port
 			addStream(&msgRTPStream)
 			addStream(&rtpStream)
 			addStream(&rtcpStream)
 			media = NewMedia(msg)
-			media.Type = mtype
+			media.Type = ml.mtype
+			media.Proto = ml.proto
 			media.Address = dst
-			media.FmtCode = pref
+			media.FmtCode = ml.fmtCode
+			media.FmtName = ml.fmtName
 			msg.AddMedia(media)
+			if !parseRTP {
+				break
+			}
 			msgRTPStream = NewStream(media, dst, packet.RTP)
 			msgRTPStream.Dst = msg.Packet.Src
 			msgRTPStream.Dst.Port = dst.Port
 			rtpStream = NewStream(media, dst, packet.RTP)
+			if media.IsUDPTL() {
+				// T.38 fax: UDPTL packets, no RTCP
+				msgRTPStream.UDPTL, rtpStream.UDPTL = true, true
+				break
+			}
 			rtcpStream = NewStream(media, dst, packet.RTCP)
 			rtcpStream.Dst.Port++
 		case strings.HasPrefix(line, "c=IN IP") && len(line) > 8:
@@ -513,8 +553,12 @@ func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
 			dst.IP = addr
 			if media != nil {
 				media.Address = dst
-				rtpStream.Dst.IP = dst.IP
-				rtcpStream.Dst.IP = dst.IP
+				if rtpStream != nil {
+					rtpStream.Dst.IP = dst.IP
+				}
+				if rtcpStream != nil {
+					rtcpStream.Dst.IP = dst.IP
+				}
 			}
 		case strings.HasPrefix(line, "a=rtpmap:"):
 			if media == nil {

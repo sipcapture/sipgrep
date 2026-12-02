@@ -152,6 +152,25 @@ Bug fixes and improvements:
   falling back to the sngrep names (`$SNGREPRC`, `~/.sngreprc`,
   `/etc/sngreprc`) so existing configurations keep working.
 
+Features requested in sngrep issues:
+
+- **Header columns** (#167): `hdr:Name` shows any SIP header in the call
+  list (`set cl.column8 hdr:X-Tenant`, or F10 then Tab in the column
+  selection); `cl.headers` lists headers offered in the column selection.
+- **STIR/SHAKEN** (#463): the Identity header (PASSporT JWT) is decoded;
+  `attest`, `idorig` and `iddest` columns. The signature is not verified.
+- **Transactions limit** (#429): `sip.maxtransactions` keeps the first
+  transaction of a dialog and the newest N-1.
+- **RTP through NAT/DMZ** (#115): `rtp.portmatch on` matches RTP, RTCP and
+  T.38 to the SDP by port when the addresses don't match.
+- **No RTP parsing** (#486): `--no-rtp` / `rtp.parse off`.
+- **RTCP summary** (#285, #412): the stream preview shows SR/RR/XR counts,
+  last/max/mean fraction lost, jitter in ms and the round trip time from
+  LSR/DLSR as seen at the capture point.
+- **T.38 fax** (#320): `m=image udptl t38` media and UDPTL streams are shown
+  in the call flow as `T38`.
+- The call flow no longer hangs when two RTP streams start at the same time.
+
 Known differences and limitations:
 
 - Live capture needs cgo and libpcap. A binary built with `CGO_ENABLED=0`
