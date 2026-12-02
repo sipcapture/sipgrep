@@ -1,0 +1,13 @@
+sipgrep 3.0
+(C) Homer Project 2014-2026 (http://www.sipcapture.org)
+
+This program is a Go port of sngrep (https://github.com/irontec/sngrep)
+Copyright (C) 2013-2026 Ivan Alonso (Kaian)
+Copyright (C) 2013-2026 Irontec SL. All rights reserved.
+
+sngrep is free software distributed under the GNU General Public License
+version 3 or later. This port is distributed under the same license; see
+COPYING.
+
+testdata/aaa.pcap, testdata/ipip.pcap and testdata/ipv6frag.pcap come from
+the sngrep test suite.

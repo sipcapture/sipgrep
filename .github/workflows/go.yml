@@ -1,0 +1,20 @@
+name: go
+
+on:
+  push:
+    branches: ["3.0"]
+  pull_request:
+    branches: ["3.0"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: sudo apt-get update && sudo apt-get install -y libpcap-dev
+      - run: go vet -composites=false ./...
+      - run: go test -race ./...
+      - run: CGO_ENABLED=0 go build ./cmd/sipgrep

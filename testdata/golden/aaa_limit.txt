@@ -1,0 +1,273 @@
+2005/07/04 09:32:52.844249 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp151248737-46ea715e192.168.1.2;rport
+From: <sip:voi18063@sip.cybercity.dk>;tag=903df0a
+To: <sip:voi18063@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18063@192.168.1.2:5060;line=9c7d2dbd8822013c>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 68 REGISTER
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:32:52.981006 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 401 Unauthorized
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 68 REGISTER
+From: <sip:voi18063@sip.cybercity.dk>;tag=903df0a
+To: <sip:voi18063@sip.cybercity.dk>;tag=00-04092-1701af62-120c67172
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp151248737-46ea715e192.168.1.2
+WWW-Authenticate: Digest realm="sip.cybercity.dk",nonce="1701af566be182070084c6f740706bb",opaque="1701a1351f70795",stale=false,algorithm=MD5
+Content-Length: 0
+
+
+
+2005/07/04 09:33:10.259876 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp149505178-438c528b192.168.1.2;rport
+From: <sip:voi18063@sip.cybercity.dk>;tag=8e948b0
+To: <sip:voi18063@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18063@192.168.1.2:5060;line=9c7d2dbd8822013c>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 69 REGISTER
+Content-Length: 0
+Authorization: Digest username="voi18063",realm="sip.cybercity.dk",uri="sip:192.168.1.2",nonce="1701af566be182070084c6f740706bb",opaque="1701a1351f70795",nc="00000001",response="bd79fecae600a2eb79d37ec73214830b"
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:33:10.405967 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 100 Trying
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 69 REGISTER
+From: <sip:voi18063@sip.cybercity.dk>;tag=8e948b0
+To: <sip:voi18063@sip.cybercity.dk>
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp149505178-438c528b192.168.1.2
+Content-Length: 0
+
+
+
+2005/07/04 09:33:10.455801 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 403 Wrong password
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 69 REGISTER
+From: <sip:voi18063@sip.cybercity.dk>;tag=8e948b0
+To: <sip:voi18063@sip.cybercity.dk>;tag=00-04085-1701af98-51a65b340
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp149505178-438c528b192.168.1.2
+Content-Length: 0
+
+
+
+2005/07/04 09:34:40.188467 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp140520199-489d520f192.168.1.2;rport
+From: <sip:voi18063@sip.cybercity.dk>;tag=8602b14
+To: <sip:voi18063@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18063@192.168.1.2:5060;line=9c7d2dbd8822013c>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 70 REGISTER
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:34:40.330692 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 401 Unauthorized
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 70 REGISTER
+From: <sip:voi18063@sip.cybercity.dk>;tag=8602b14
+To: <sip:voi18063@sip.cybercity.dk>;tag=00-04089-1701b050-61ac4c943
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp140520199-489d520f192.168.1.2
+WWW-Authenticate: Digest realm="sip.cybercity.dk",nonce="1701b042073e40dc3ac7adb052ad41d",opaque="1701a1351f70795",stale=false,algorithm=MD5
+Content-Length: 0
+
+
+
+2005/07/04 09:34:57.469146 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp138780672-45022a1c192.168.1.2;rport
+From: <sip:voi18063@sip.cybercity.dk>;tag=845a00d
+To: <sip:voi18063@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18063@192.168.1.2:5060;line=9c7d2dbd8822013c>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 71 REGISTER
+Content-Length: 0
+Authorization: Digest username="voi18063",realm="sip.cybercity.dk",uri="sip:192.168.1.2",nonce="1701b042073e40dc3ac7adb052ad41d",opaque="1701a1351f70795",nc="00000001",response="cc2d4573ee9399f34c1c7f3bf5144103"
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:34:57.621120 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 401 nonce has changed
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 71 REGISTER
+From: <sip:voi18063@sip.cybercity.dk>;tag=845a00d
+To: <sip:voi18063@sip.cybercity.dk>;tag=00-04089-1701b067-320ad2da3
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp138780672-45022a1c192.168.1.2
+WWW-Authenticate: Digest realm="sip.cybercity.dk",nonce="1701b061158742446d3de8b80d645f3",opaque="1701a1351f70795",stale=false,algorithm=MD5
+Content-Length: 0
+
+
+
+2005/07/04 09:37:27.669186 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp123759063-464bc1bb192.168.1.2;rport
+From: <sip:voi18062@sip.cybercity.dk>;tag=76069e4
+To: <sip:voi18062@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18062@192.168.1.2:5060;line=aca6b97ca3f5e51a>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 72 REGISTER
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:37:27.809339 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 401 Unauthorized
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 72 REGISTER
+From: <sip:voi18062@sip.cybercity.dk>;tag=76069e4
+To: <sip:voi18062@sip.cybercity.dk>;tag=00-04071-1701b172-22e1cc470
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp123759063-464bc1bb192.168.1.2
+WWW-Authenticate: Digest realm="sip.cybercity.dk",nonce="1701b16a2a09bc3847cfd2015612fe2",opaque="1701a1351f70795",stale=false,algorithm=MD5
+Content-Length: 0
+
+
+
+2005/07/04 09:37:44.994366 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp122028667-481b9fc8192.168.1.2;rport
+From: <sip:voi18062@sip.cybercity.dk>;tag=7460288
+To: <sip:voi18062@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18062@192.168.1.2:5060;line=aca6b97ca3f5e51a>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 73 REGISTER
+Content-Length: 0
+Authorization: Digest username="voi18062",realm="sip.cybercity.dk",uri="sip:192.168.1.2",nonce="1701b16a2a09bc3847cfd2015612fe2",opaque="1701a1351f70795",nc="00000001",response="29cd776112a709cb9cbe978baff5e478"
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:37:45.145161 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 401 nonce has changed
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 73 REGISTER
+From: <sip:voi18062@sip.cybercity.dk>;tag=7460288
+To: <sip:voi18062@sip.cybercity.dk>;tag=00-04086-1701b193-645204ed6
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp122028667-481b9fc8192.168.1.2
+WWW-Authenticate: Digest realm="sip.cybercity.dk",nonce="1701b191514c6b695b4a2dd659cc0ff",opaque="1701a1351f70795",stale=false,algorithm=MD5
+Content-Length: 0
+
+
+
+2005/07/04 09:38:58.910409 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp114639000-477e7591192.168.1.2;rport
+From: <sip:voi18062@sip.cybercity.dk>;tag=6d540a5
+To: <sip:voi18062@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18062@192.168.1.2:5060;line=aca6b97ca3f5e51a>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 74 REGISTER
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:38:59.047813 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 401 Unauthorized
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 74 REGISTER
+From: <sip:voi18062@sip.cybercity.dk>;tag=6d540a5
+To: <sip:voi18062@sip.cybercity.dk>;tag=00-04089-1701b236-2b7211607
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp114639000-477e7591192.168.1.2
+WWW-Authenticate: Digest realm="sip.cybercity.dk",nonce="1701b22972b90f440c3e4eb250842bb",opaque="1701a1351f70795",stale=false,algorithm=MD5
+Content-Length: 0
+
+
+
+2005/07/04 09:39:16.235447 192.168.1.2:5060 -> 212.242.33.35:5060
+REGISTER sip:sip.cybercity.dk SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp112903503-43a64480192.168.1.2;rport
+From: <sip:voi18062@sip.cybercity.dk>;tag=6bac55c
+To: <sip:voi18062@sip.cybercity.dk>
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact:  <sip:voi18062@192.168.1.2:5060;line=aca6b97ca3f5e51a>;expires=1200;q=0.500
+Expires: 1200
+CSeq: 75 REGISTER
+Content-Length: 0
+Authorization: Digest username="voi18062",realm="sip.cybercity.dk",uri="sip:192.168.1.2",nonce="1701b22972b90f440c3e4eb250842bb",opaque="1701a1351f70795",nc="00000001",response="79a0543188495d288c9ebbe0c881abdc"
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+2005/07/04 09:39:16.380983 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 100 Trying
+Call-ID: 578222729-4665d775@578222732-4665d772
+CSeq: 75 REGISTER
+From: <sip:voi18062@sip.cybercity.dk>;tag=6bac55c
+To: <sip:voi18062@sip.cybercity.dk>
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp112903503-43a64480192.168.1.2
+Content-Length: 0
+
+
+
+2005/07/04 09:39:16.406918 212.242.33.35:5060 -> 192.168.1.2:5060
+SIP/2.0 200 OK
+Call-ID: 578222729-4665d775@578222732-4665d772
+Contact: <sip:voi18062@192.168.1.2:5060;line=aca6b97ca3f5e51a>;q=0.500;expires=1200
+CSeq: 75 REGISTER
+From: <sip:voi18062@sip.cybercity.dk>;tag=6bac55c
+P-Associated-URI: <sip:35104723@sip.cybercity.dk>
+To: <sip:voi18062@sip.cybercity.dk>;tag=00-04081-1701b256-5586b7324
+Via: SIP/2.0/UDP 192.168.1.2;received=80.230.219.70;rport=5060;branch=z9hG4bKnp112903503-43a64480192.168.1.2
+Content-Length: 0
+
+
+
+2005/07/04 09:40:49.188993 192.168.1.2:5060 -> 200.68.120.81:5060
+INVITE sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2:5060;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 INVITE
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+Expires: 120
+Accept: application/sdp
+Content-Type: application/sdp
+Content-Length: 272
+Contact: <sip:816666@192.168.1.2>
+Max-Forwards: 70
+Allow: INVITE, ACK, CANCEL, BYE, REFER, OPTIONS, NOTIFY, INFO
+
+v=0
+o=SIPPS 105015165 105015162 IN IP4 192.168.1.2
+s=SIP call
+c=IN IP4 192.168.1.2
+t=0 0
+m=audio 30000 RTP/AVP 0 8 97 2 3
+a=rtpmap:0 pcmu/8000
+a=rtpmap:8 pcma/8000
+a=rtpmap:97 iLBC/8000
+a=rtpmap:2 G726-32/8000
+a=rtpmap:3 GSM/8000
+a=fmtp:97 mode=20
+a=sendrecv
+
+

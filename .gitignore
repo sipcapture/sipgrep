@@ -2,3 +2,5 @@
 /dist/
 *.pcap
 *.pcapng
+!testdata/*.pcap
+__pycache__/

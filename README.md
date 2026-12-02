@@ -1,0 +1,87 @@
+# sipgrep 3.0
+
+sipgrep is a terminal tool to capture, display and troubleshoot SIP signaling
+over IP networks.
+
+Version 3.0 is a rewrite in Go of [sngrep](https://github.com/irontec/sngrep)
+by Ivan Alonso (Kaian) and Irontec S.L., with all its features: call list,
+call flow diagrams, raw messages, message diff, filters, RTP stream analysis,
+HEP/EEP, TLS decryption and pcap export. It is a single static-friendly
+binary with no ncurses or OpenSSL dependency. See [PORTING.md](PORTING.md) for
+the status of the port, how it was tested and the differences from sngrep.
+
+The ngrep based sipgrep 2.x is still available on the `master` branch.
+
+## Build
+
+Go 1.21 or later is needed.
+
+```
+# with live capture (needs cgo and libpcap headers)
+sudo apt-get install libpcap-dev        # Debian/Ubuntu
+go build -o sipgrep ./cmd/sipgrep
+
+# without libpcap: reads capture files and HEP, no live devices
+CGO_ENABLED=0 go build -o sipgrep ./cmd/sipgrep
+```
+
+Run the tests with `go test ./...`.
+
+## Usage
+
+```
+sipgrep                                  # capture on all devices
+sipgrep -d eth0 port 5060                # one device, with a BPF filter
+sipgrep -I capture.pcap                  # read a pcap / pcapng / .gz file
+sipgrep -I a.pcap -I b.pcap              # several files
+sipgrep -c -I capture.pcap               # only dialogs starting with INVITE
+sipgrep -i 'from:.*alice' port 5060      # match expression, case insensitive
+sipgrep -r -O out.pcap                   # capture RTP too and save to a file
+sipgrep -k server.key -I tls.pcap        # decrypt SIP over TLS (RSA key exchange)
+sipgrep -L udp:0.0.0.0:9060              # receive HEP/EEP packets
+sipgrep -d eth0 -H udp:10.0.0.1:9060     # send captured packets as HEP
+sipgrep -N -q -I in.pcap -T out.txt      # no interface, text dump
+sipgrep -m                               # RTP media inspector (F6)
+```
+
+`sipgrep -h` lists all options. They are the same as sngrep's.
+
+## Keys
+
+| Key | Action |
+|-----|--------|
+| Up/Down, PgUp/PgDn, Home/End | Move |
+| Enter | Call flow of the selected dialog |
+| F4 / x | Extended call flow (all dialogs of the call) |
+| R | Raw messages |
+| Space | Select dialogs (shown together in the call flow) |
+| F2 / s | Save capture (pcap, pcap with RTP, txt, csv) |
+| F3 / / | Display filter |
+| F5 / Ctrl-L | Clear the list |
+| F6 / v | RTP media dashboard |
+| F7 / f | Filter dialog (methods, addresses, payload) |
+| F8 / o | Settings |
+| F10 / t | Column selection |
+| i | Capture statistics |
+| < > z | Sort by previous/next column, swap order |
+| p | Pause capture |
+| F1 / h | Help |
+| Esc / q | Back / quit |
+
+In the call flow, `F3`/`m` toggles media (RTP streams), `D` shows only SDP
+messages, `s` compresses the columns, `t` toggles the raw preview, `F2`/`d`
+cycles the SDP display, `Enter` shows the raw message, and `Space` on two
+messages opens the message diff. Key bindings can be changed in the
+configuration file.
+
+## Configuration
+
+Settings are read from `/etc/sipgreprc`, `~/.sipgreprc` and `$SIPGREPRC`
+(the sngrep names `/etc/sngreprc`, `~/.sngreprc` and `$SNGREPRC` are used when
+the sipgrep ones don't exist, so existing sngrep setups keep working).
+[config/sipgreprc](config/sipgreprc) documents all settings, aliases and key
+bindings. `sipgrep -D` prints the active configuration.
+
+## License
+
+GPLv3 or later, see [COPYING](COPYING) and [NOTICE](NOTICE).

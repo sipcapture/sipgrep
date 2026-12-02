@@ -1,3 +1,23 @@
+// sipgrep - SIP messages flow viewer
+//
+// (C) Homer Project 2014-2026 (http://www.sipcapture.org)
+// Copyright (C) 2013-2026 Ivan Alonso (Kaian), Irontec S.L. (sngrep, original C code)
+//
+// This program is a Go port of sngrep (https://github.com/irontec/sngrep).
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
 package capture
 
 import (
@@ -79,6 +99,13 @@ type tlsConn struct {
 	cipher         *cipherData
 	dirs           [2]tlsDir
 	direction      int
+	// transcript holds the handshake messages up to ClientKeyExchange
+	// (session hash of the extended master secret, RFC 7627)
+	transcript []byte
+	// ems: extended master secret negotiated (RFC 7627)
+	ems bool
+	// etm: encrypt-then-mac negotiated (RFC 7366)
+	etm bool
 }
 
 var (
@@ -301,6 +328,9 @@ func (c *tlsConn) processHandshake(frag []byte) error {
 			hlen = len(body)
 		}
 		body = body[:hlen]
+		if len(c.transcript)+4+hlen <= MaxCaptureLen {
+			c.transcript = append(c.transcript, frag[:4+hlen]...)
+		}
 		switch htype {
 		case hsClientHello:
 			if len(body) < 34 {
@@ -334,12 +364,60 @@ func (c *tlsConn) processHandshake(frag []byte) error {
 			if body[0] == 3 && body[1] >= 1 && body[1] <= 3 {
 				c.version = body[1]
 			}
+			if len(body) > 35+sid+3 {
+				c.parseServerExtensions(body[35+sid+3:])
+			} else {
+				c.ems, c.etm = false, false
+			}
 		case hsClientKeyExchange:
 			c.clientKeyExchange(body)
 		}
 		frag = frag[4+hlen:]
 	}
 	return nil
+}
+
+// parseServerExtensions checks the ServerHello extensions that change
+// how keys are derived or records are protected
+func (c *tlsConn) parseServerExtensions(ext []byte) {
+	c.ems, c.etm = false, false
+	if len(ext) < 2 {
+		return
+	}
+	total := int(binary.BigEndian.Uint16(ext))
+	ext = ext[2:]
+	if total < len(ext) {
+		ext = ext[:total]
+	}
+	for len(ext) >= 4 {
+		typ := binary.BigEndian.Uint16(ext)
+		l := int(binary.BigEndian.Uint16(ext[2:]))
+		switch typ {
+		case 0x0016:
+			c.etm = true
+		case 0x0017:
+			c.ems = true
+		}
+		if 4+l > len(ext) {
+			return
+		}
+		ext = ext[4+l:]
+	}
+}
+
+// sessionHash returns the hash of the handshake transcript
+func (c *tlsConn) sessionHash() []byte {
+	if c.version < 3 {
+		m := md5.Sum(c.transcript)
+		s := sha1.Sum(c.transcript)
+		return append(m[:], s[:]...)
+	}
+	h := sha256.New()
+	if c.cipher.digLen == 48 {
+		h = sha512.New384()
+	}
+	h.Write(c.transcript)
+	return h.Sum(nil)
 }
 
 func pHash(h func() hash.Hash, secret, seed []byte, n int) []byte {
@@ -392,9 +470,15 @@ func (c *tlsConn) clientKeyExchange(body []byte) {
 	if err != nil || len(pms) != 48 {
 		return
 	}
-	seed := append(append([]byte(nil), c.clientRandom...), c.serverRandom...)
-	master := c.prf(pms, "master secret", seed, 48)
-	seed = append(append([]byte(nil), c.serverRandom...), c.clientRandom...)
+	var master []byte
+	if c.ems {
+		master = c.prf(pms, "extended master secret", c.sessionHash(), 48)
+	} else {
+		seed := append(append([]byte(nil), c.clientRandom...), c.serverRandom...)
+		master = c.prf(pms, "master secret", seed, 48)
+	}
+	c.transcript = nil
+	seed := append(append([]byte(nil), c.serverRandom...), c.clientRandom...)
 	cd := c.cipher
 	macLen := 0
 	if cd.mode == modeCBC {
@@ -434,6 +518,15 @@ func (c *tlsConn) decrypt(frag []byte) []byte {
 	}
 	switch c.cipher.mode {
 	case modeCBC:
+		macLen := c.cipher.digLen
+		if c.etm {
+			// encrypt-then-mac: the MAC follows the ciphertext
+			if len(frag) <= macLen {
+				return nil
+			}
+			frag = frag[:len(frag)-macLen]
+			macLen = 0
+		}
 		if c.version >= 2 {
 			if len(frag) <= 16 {
 				return nil
@@ -447,7 +540,7 @@ func (c *tlsConn) decrypt(frag []byte) []byte {
 		plain := make([]byte, len(frag))
 		d.cbc.CryptBlocks(plain, frag)
 		pad := int(plain[len(plain)-1])
-		dlen := len(plain) - pad - 1 - c.cipher.digLen
+		dlen := len(plain) - pad - 1 - macLen
 		if dlen <= 0 {
 			return nil
 		}
