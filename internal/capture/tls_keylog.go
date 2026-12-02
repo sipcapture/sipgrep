@@ -44,7 +44,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -171,19 +173,25 @@ func (k *keyLog) reset() {
 }
 
 // TLSCheckKeylog opens the TLS key log file (SSLKEYLOGFILE format) used
-// to decrypt TLS. The file may be empty: lines appended later, while
-// capturing, are read when needed.
+// to decrypt TLS. The file may be empty or not exist yet: applications
+// create it on their first TLS connection, and lines appended later, while
+// capturing, are read when needed. Its directory must exist.
 func TLSCheckKeylog(file string) error {
-	f, err := os.Open(file)
+	st, err := os.Stat(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		dir, derr := os.Stat(filepath.Dir(file))
+		if derr != nil {
+			return fmt.Errorf("Error loading keylog file: %v", derr)
+		}
+		if !dir.IsDir() {
+			return fmt.Errorf("Error loading keylog file: %s is not a directory", filepath.Dir(file))
+		}
+		st, err = nil, nil
+	}
 	if err != nil {
 		return fmt.Errorf("Error loading keylog file: %v", err)
 	}
-	st, err := f.Stat()
-	f.Close()
-	if err != nil {
-		return fmt.Errorf("Error loading keylog file: %v", err)
-	}
-	if st.IsDir() {
+	if st != nil && st.IsDir() {
 		return errors.New("Error loading keylog file: is a directory")
 	}
 	tlsKeyLog.mu.Lock()

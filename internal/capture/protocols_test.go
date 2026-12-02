@@ -353,3 +353,58 @@ func TestOutputRotation(t *testing.T) {
 		t.Errorf("%d frames kept, want the newest ones only", total)
 	}
 }
+
+// HEP keys are forgotten by arrival time, so a copy from an agent that
+// lags behind another (or pcap files replayed with -H at full speed) is
+// still found when newer packets of the first agent came in between
+func TestHEPDedupLaggingAgent(t *testing.T) {
+	d := newHEPDedup()
+	clock := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return clock }
+	t0 := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	key := func(i int) uint64 { return uint64(1000 + i) }
+	// agent A sends 100 packets 100 ms apart (10 s of capture time) at once
+	for i := 0; i < 100; i++ {
+		if d.seenKey(key(i), t0.Add(time.Duration(i)*100*time.Millisecond), hepDedupWindow) {
+			t.Fatalf("packet %d of agent A taken as a copy", i)
+		}
+	}
+	// agent B sends the same packets a second later
+	clock = clock.Add(time.Second)
+	for i := 0; i < 100; i++ {
+		if !d.seenKey(key(i), t0.Add(time.Duration(i)*100*time.Millisecond+2*time.Millisecond), hepDedupWindow) {
+			t.Fatalf("packet %d of agent B not taken as a copy", i)
+		}
+	}
+	// retransmissions of agent A (same payload, 500 ms and 1.5 s later)
+	// arrive before the first copy of agent B
+	d2 := newHEPDedup()
+	d2.now = d.now
+	for _, ms := range []int{0, 500, 1500} {
+		if d2.seenKey(1, t0.Add(time.Duration(ms)*time.Millisecond), hepDedupWindow) {
+			t.Fatalf("retransmission at %d ms taken as a copy", ms)
+		}
+	}
+	for _, ms := range []int{0, 500, 1500} {
+		if !d2.seenKey(1, t0.Add(time.Duration(ms+3)*time.Millisecond), hepDedupWindow) {
+			t.Fatalf("copy of the retransmission at %d ms not found", ms)
+		}
+	}
+	// keys are forgotten after hepDedupKeep
+	clock = clock.Add(hepDedupKeep + time.Second)
+	if d.seenKey(key(200), t0, hepDedupWindow) || len(d.recent) != 1 {
+		t.Fatalf("%d keys remembered, want 1", len(d.recent))
+	}
+}
+
+// Packets of the capture devices are still forgotten by their timestamps
+func TestDedupForgetsByTimestamp(t *testing.T) {
+	d := newDedup()
+	t0 := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 10; i++ {
+		d.seenKey(uint64(i), t0.Add(time.Duration(i)*time.Second), dedupWindow)
+	}
+	if len(d.recent) != 1 {
+		t.Fatalf("%d keys remembered, want 1", len(d.recent))
+	}
+}
