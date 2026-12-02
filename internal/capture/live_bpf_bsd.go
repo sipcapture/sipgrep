@@ -15,12 +15,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-//go:build (darwin || freebsd || openbsd || netbsd || dragonfly) && (!cgo || nolibpcap)
+//go:build (darwin || freebsd || openbsd || netbsd || dragonfly) && !libpcap
 
 // Live capture on macOS and the BSDs without libpcap and cgo: a /dev/bpf
 // device, with capture filters compiled to BPF by internal/pcapfilter and
-// set with BIOCSETF. Used when building with CGO_ENABLED=0 or -tags
-// nolibpcap; the default build uses libpcap.
+// set with BIOCSETF. The default there; -tags libpcap (with cgo) uses
+// libpcap instead.
 
 package capture
 

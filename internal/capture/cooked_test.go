@@ -48,3 +48,21 @@ func TestCookedFrame(t *testing.T) {
 		t.Errorf("not IP after the loopback header: % x", out)
 	}
 }
+
+// libpcap's "any" frames keep the VLAN tag of the parent interface: the
+// duplicate filter compares from the IP header on
+func TestNetworkOffset(t *testing.T) {
+	ip := []byte{0x45, 0, 0, 20}
+	sll := append([]byte{0, 0, 0, 1, 0, 6, 1, 2, 3, 4, 5, 6, 0, 0, 0x08, 0x00}, ip...)
+	sllTag := append([]byte{0, 0, 0, 1, 0, 6, 1, 2, 3, 4, 5, 6, 0, 0, 0x81, 0x00, 0, 100, 0x08, 0x00}, ip...)
+	eth := append(make([]byte, 12), 0x88, 0xa8, 0, 1, 0x81, 0x00, 0, 100, 0x08, 0x00)
+	eth = append(eth, ip...)
+	for name, c := range map[string]struct {
+		raw        []byte
+		link, want int
+	}{"sll": {sll, dltLinuxSLL, 16}, "sll vlan": {sllTag, dltLinuxSLL, 20}, "qinq": {eth, dltEN10MB, 22}} {
+		if got := networkOffset(c.raw, c.link, DatalinkSize(c.link)); got != c.want || !bytes.Equal(c.raw[got:], ip) {
+			t.Errorf("%s: %d", name, got)
+		}
+	}
+}
