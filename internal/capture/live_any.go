@@ -167,3 +167,15 @@ func (h *anyHandle) Close() error {
 	}
 	return nil
 }
+
+// captureStats sums the counters of the interfaces that report them
+func (h *anyHandle) captureStats() (recv, drop uint64, ok bool) {
+	for _, sub := range h.subs {
+		if s, isStats := sub.(captureStatser); isStats {
+			if r, d, k := s.captureStats(); k {
+				recv, drop, ok = recv+r, drop+d, true
+			}
+		}
+	}
+	return recv, drop, ok
+}

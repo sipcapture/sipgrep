@@ -152,3 +152,13 @@ func compileBPF(link int, expr string) (bpfMatcher, error) {
 	}
 	return pcap.NewBPF(layers.LinkType(link), MaximumSnaplen, expr)
 }
+
+// captureStats returns the packets received and dropped as libpcap reports
+// them
+func (p *pcapHandle) captureStats() (recv, drop uint64, ok bool) {
+	st, err := p.h.Stats()
+	if err != nil {
+		return 0, 0, false
+	}
+	return uint64(st.PacketsReceived), uint64(st.PacketsDropped + st.PacketsIfDropped), true
+}

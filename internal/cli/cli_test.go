@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sipcapture/sipgrep/internal/metrics"
 	"github.com/sipcapture/sipgrep/internal/packet"
 )
 
@@ -271,5 +272,25 @@ func TestRotatedName(t *testing.T) {
 	}
 	if got := rotatedName("dump", 2, ts); !strings.HasSuffix(got, ".pcap") || !strings.Contains(got, "_000002_") {
 		t.Errorf("no-ext rotatedName = %q", got)
+	}
+}
+
+// SIP messages are counted in the --metrics counters with bounded labels
+func TestCountMetrics(t *testing.T) {
+	inv := metrics.SIPRequests.With("INVITE").Value()
+	other := metrics.SIPRequests.With("OTHER").Value()
+	ok := metrics.SIPResponses.With("200").Value()
+	countMetrics(parseSIP(invite("m-1")))
+	countMetrics(parseSIP(response("m-1", "200 OK", "222")))
+	countMetrics(parseSIP([]byte("FOOBAR sip:x SIP/2.0\r\nCall-ID: m-2\r\n\r\n")))
+	countMetrics(parseSIP([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n"))) // no Call-ID: not SIP
+	if got := metrics.SIPRequests.With("INVITE").Value() - inv; got != 1 {
+		t.Errorf("INVITE counted %d", got)
+	}
+	if got := metrics.SIPRequests.With("OTHER").Value() - other; got != 1 {
+		t.Errorf("OTHER counted %d", got)
+	}
+	if got := metrics.SIPResponses.With("200").Value() - ok; got != 1 {
+		t.Errorf("200 counted %d", got)
 	}
 }

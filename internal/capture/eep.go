@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sipcapture/sipgrep/internal/metrics"
 	"github.com/sipcapture/sipgrep/internal/packet"
 	"github.com/sipcapture/sipgrep/internal/setting"
 )
@@ -182,7 +183,10 @@ func eepParsePacket(pkt *packet.Packet) {
 		return
 	}
 	packet.Lock()
-	if parse(pkt) {
+	if packetHandler != nil {
+		// the cli grep mode takes over parsing, as for captured packets
+		packetHandler(pkt)
+	} else if parse(pkt) {
 		dumpPacket(pkt)
 	}
 	packet.Unlock()
@@ -202,6 +206,8 @@ func eepServe(s *Source) {
 			}
 			continue
 		}
+		mHEPPackets.Inc()
+		mHEPBytes.Add(uint64(n))
 		var pkt *packet.Packet
 		switch eep.srvVersion {
 		case 2:
@@ -211,6 +217,8 @@ func eepServe(s *Source) {
 		}
 		if pkt != nil {
 			eepParsePacket(pkt)
+		} else {
+			metrics.HEPInvalid.Inc()
 		}
 	}
 }
@@ -250,17 +258,23 @@ func eepTCPClient(c net.Conn) {
 		for n-pos >= hepCtrlLen {
 			p := buf[pos:n]
 			if string(p[:4]) != "HEP3" {
+				metrics.HEPInvalid.Inc()
 				return
 			}
 			l := int(binary.BigEndian.Uint16(p[4:]))
 			if l < hepCtrlLen {
+				metrics.HEPInvalid.Inc()
 				return
 			}
 			if len(p) < l {
 				break
 			}
+			mHEPPackets.Inc()
+			mHEPBytes.Add(uint64(l))
 			if pkt := eepReceiveV3(p[:l]); pkt != nil {
 				eepParsePacket(pkt)
+			} else {
+				metrics.HEPInvalid.Inc()
 			}
 			pos += l
 		}

@@ -159,6 +159,7 @@ const (
 	ThemeBar
 	CaptureUploadCmd
 	Mode
+	MetricsListen
 	Count
 )
 
@@ -256,6 +257,7 @@ var settings = []Setting{
 	{ThemeBar, "theme.bar", FmtString, "", nil},
 	{CaptureUploadCmd, "capture.uploadcmd", FmtString, "", nil},
 	{Mode, "mode", FmtEnum, "sn", enumMode},
+	{MetricsListen, "metrics.listen", FmtString, "", nil},
 }
 
 // ByID returns the setting with the given id (nil if not found)
