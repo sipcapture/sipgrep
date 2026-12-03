@@ -153,6 +153,46 @@ func TestCLIMode(t *testing.T) {
 	}
 }
 
+// TestDefaultModeSetting checks that the "mode" config setting selects the
+// mode when no subcommand is given, and that an explicit subcommand overrides
+// it.
+func TestDefaultModeSetting(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "sipgrep")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", bin, ".")
+	build.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	run := func(home string, args ...string) string {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		b, _ := cmd.CombinedOutput() // -h exits 0; ignore for robustness
+		return string(b)
+	}
+
+	// No config: default mode is sn.
+	plain := t.TempDir()
+	if out := run(plain, "-h"); !strings.Contains(out, "Modes: sipgrep") {
+		t.Errorf("default (no config) should be sn:\n%s", firstLines(out, 3))
+	}
+
+	// mode cli in the config: bare sipgrep runs the grep mode.
+	cliHome := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cliHome, ".sipgreprc"), []byte("set mode cli\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := run(cliHome, "-h"); !strings.Contains(out, "usage: sipgrep cli") {
+		t.Errorf("mode cli config should route to cli:\n%s", firstLines(out, 3))
+	}
+	// An explicit subcommand overrides the config setting.
+	if out := run(cliHome, "sn", "-h"); !strings.Contains(out, "Modes: sipgrep") {
+		t.Errorf("explicit sn should override mode cli:\n%s", firstLines(out, 3))
+	}
+}
+
 func firstLines(s string, n int) string {
 	lines := strings.SplitN(s, "\n", n+1)
 	if len(lines) > n {
