@@ -19,6 +19,7 @@ package cli
 
 import (
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -58,7 +59,13 @@ func (st *state) statsExit(now time.Time) bool {
 }
 
 func (st *state) dumpStats(last, now int64) {
-	for key, row := range st.statTable {
+	keys := make([]string, 0, len(st.statTable))
+	for key := range st.statTable {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		row := st.statTable[key]
 		reqN := 0
 		if row.req {
 			reqN = 1
@@ -70,11 +77,11 @@ func (st *state) dumpStats(last, now int64) {
 
 // printReport writes the dialog CDR report of -G mode.
 func (st *state) printReport(d *dialog) {
-	now := time.Now().Unix()
-	fmt.Printf("%s-----------------------------------------------\nDialog finished: [%s]\n%s", cBMagen, d.callID, cReset)
+	now := timeNow().Unix()
+	fmt.Printf("%s-----------------------------------------------\nDialog finished: [%s]\n%s", st.color(cBMagen), d.callID, st.color(cReset))
 	switch d.kind {
 	case "Call":
-		fmt.Printf("%sType: %sCall\n", cBGreen, cReset)
+		fmt.Printf("%sType: %sCall\n", st.color(cBGreen), st.color(cReset))
 		fmt.Printf("From: %s\n", d.from)
 		fmt.Printf("To: %s\n", d.to)
 		fmt.Printf("UAC: %s\n", d.ua)
@@ -106,7 +113,7 @@ func (st *state) printReport(d *dialog) {
 		fmt.Printf("Was connected: %s\n", yesNo(d.cdrConn > 0))
 		fmt.Printf("REASON: %s\n", reasonText(d))
 	case "Registration":
-		fmt.Printf("%sRegistration\n%s", cBBlue, cReset)
+		fmt.Printf("%sRegistration\n%s", st.color(cBBlue), st.color(cReset))
 		fmt.Printf("From: %s\n", d.from)
 		fmt.Printf("To: %s\n", d.to)
 		fmt.Printf("UAC: %s\n", d.ua)
@@ -127,7 +134,7 @@ func (st *state) printReport(d *dialog) {
 	default:
 		fmt.Printf("Type: %s\n", d.kind)
 	}
-	fmt.Printf("%s-----------------------------------------------\n\n%s", cBMagen, cReset)
+	fmt.Printf("%s-----------------------------------------------\n\n%s", st.color(cBMagen), st.color(cReset))
 }
 
 func yesNo(b bool) string {
@@ -146,4 +153,12 @@ func reasonText(d *dialog) string {
 	default:
 		return fmt.Sprintf("%d", d.termCode)
 	}
+}
+
+// color returns the escape sequence, or nothing with -C.
+func (st *state) color(code string) string {
+	if !st.o.useColor {
+		return ""
+	}
+	return code
 }
