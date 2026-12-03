@@ -69,6 +69,7 @@ var (
 	enumHEPVersion = []string{"2", "3"}
 	enumHEPProto   = []string{"udp", "tcp"}
 	enumMedia      = []string{"off", "on", "active"}
+	enumMode       = []string{"sn", "cli"}
 )
 
 // ID identifies a setting
@@ -157,6 +158,7 @@ const (
 	ThemeAccent
 	ThemeBar
 	CaptureUploadCmd
+	Mode
 	Count
 )
 
@@ -253,6 +255,7 @@ var settings = []Setting{
 	{ThemeAccent, "theme.accent", FmtString, "", nil},
 	{ThemeBar, "theme.bar", FmtString, "", nil},
 	{CaptureUploadCmd, "capture.uploadcmd", FmtString, "", nil},
+	{Mode, "mode", FmtEnum, "sn", enumMode},
 }
 
 // ByID returns the setting with the given id (nil if not found)

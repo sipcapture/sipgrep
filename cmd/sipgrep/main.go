@@ -133,8 +133,10 @@ func main() { os.Exit(dispatch(os.Args[1:])) }
 // dispatch routes to the capture mode subcommands:
 //
 //	sipgrep cli <opts>   classic grep-like sipgrep 2.x behaviour
-//	sipgrep sn  <opts>   sngrep-compatible interface (the 3.0 default)
-//	sipgrep     <opts>   same as "sn" so existing invocations keep working
+//	sipgrep sn  <opts>   sngrep-compatible interface
+//	sipgrep     <opts>   the mode from the "mode" config setting (default sn)
+//
+// An explicit cli/sn subcommand always wins over the config setting.
 func dispatch(args []string) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -144,7 +146,17 @@ func dispatch(args []string) int {
 			return run(args[1:])
 		}
 	}
+	if defaultMode() == "cli" {
+		return cli.Run(args)
+	}
 	return run(args)
+}
+
+// defaultMode returns the capture mode to use when no subcommand is given. It
+// comes from the "mode" setting in the configuration file (default "sn").
+func defaultMode() string {
+	setting.Init(false)
+	return setting.Value(setting.Mode)
 }
 
 func run(args []string) int {
