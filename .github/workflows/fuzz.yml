@@ -1,0 +1,34 @@
+name: fuzz
+
+# Every night each fuzz target runs for a few minutes. A crasher fails the
+# run and is kept as an artifact (testdata/fuzz/...) to add to the repo as
+# a regression test.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pkg: ./internal/capture
+            target: FuzzParsePacket
+          - pkg: ./internal/sip
+            target: FuzzMayContainFold
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "3.0"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: go test ${{ matrix.pkg }} -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 5m
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: crashers-${{ matrix.target }}
+          path: "**/testdata/fuzz/${{ matrix.target }}/*"

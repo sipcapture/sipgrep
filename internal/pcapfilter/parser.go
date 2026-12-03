@@ -67,7 +67,7 @@ type parser struct {
 	last  *qual  // qualifiers of the last primitive, for "port 1 or 2"
 }
 
-func (p *parser) peek() token     { return p.toks[p.i] }
+func (p *parser) peek() token { return p.toks[p.i] }
 func (p *parser) peekN(n int) token {
 	if p.i+n < len(p.toks) {
 		return p.toks[p.i+n]

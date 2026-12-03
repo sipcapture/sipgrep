@@ -1,0 +1,306 @@
+input: testdata/aaa.pcap
+filter: portrange 5060-5061
+
+U 2005/07/04 09:40:49.188993 192.168.1.2:5060 -> 200.68.120.81:5060
+
+INVITE sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2:5060;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 INVITE
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+Expires: 120
+Accept: application/sdp
+Content-Type: application/sdp
+Content-Length: 272
+Contact: <sip:816666@192.168.1.2>
+Max-Forwards: 70
+Allow: INVITE, ACK, CANCEL, BYE, REFER, OPTIONS, NOTIFY, INFO
+
+v=0
+o=SIPPS 105015165 105015162 IN IP4 192.168.1.2
+s=SIP call
+c=IN IP4 192.168.1.2
+t=0 0
+m=audio 30000 RTP/AVP 0 8 97 2 3
+a=rtpmap:0 pcmu/8000
+a=rtpmap:8 pcma/8000
+a=rtpmap:97 iLBC/8000
+a=rtpmap:2 G726-32/8000
+a=rtpmap:3 GSM/8000
+a=fmtp:97 mode=20
+a=sendrecv
+
+
+U 2005/07/04 09:40:49.696866 192.168.1.2:5060 -> 200.68.120.81:5060
+
+INVITE sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2:5060;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 INVITE
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+Expires: 120
+Accept: application/sdp
+Content-Type: application/sdp
+Content-Length: 272
+Contact: <sip:816666@192.168.1.2>
+Max-Forwards: 70
+Allow: INVITE, ACK, CANCEL, BYE, REFER, OPTIONS, NOTIFY, INFO
+
+v=0
+o=SIPPS 105015165 105015162 IN IP4 192.168.1.2
+s=SIP call
+c=IN IP4 192.168.1.2
+t=0 0
+m=audio 30000 RTP/AVP 0 8 97 2 3
+a=rtpmap:0 pcmu/8000
+a=rtpmap:8 pcma/8000
+a=rtpmap:97 iLBC/8000
+a=rtpmap:2 G726-32/8000
+a=rtpmap:3 GSM/8000
+a=fmtp:97 mode=20
+a=sendrecv
+
+
+U 2005/07/04 09:40:50.699023 192.168.1.2:5060 -> 200.68.120.81:5060
+
+INVITE sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2:5060;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 INVITE
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+Expires: 120
+Accept: application/sdp
+Content-Type: application/sdp
+Content-Length: 272
+Contact: <sip:816666@192.168.1.2>
+Max-Forwards: 70
+Allow: INVITE, ACK, CANCEL, BYE, REFER, OPTIONS, NOTIFY, INFO
+
+v=0
+o=SIPPS 105015165 105015162 IN IP4 192.168.1.2
+s=SIP call
+c=IN IP4 192.168.1.2
+t=0 0
+m=audio 30000 RTP/AVP 0 8 97 2 3
+a=rtpmap:0 pcmu/8000
+a=rtpmap:8 pcma/8000
+a=rtpmap:97 iLBC/8000
+a=rtpmap:2 G726-32/8000
+a=rtpmap:3 GSM/8000
+a=fmtp:97 mode=20
+a=sendrecv
+
+
+U 2005/07/04 09:40:51.405231 200.68.120.81:5060 -> 192.168.1.2:5060
+
+SIP/2.0 100 trying -- your call is important to us
+Via: SIP/2.0/UDP 192.168.1.2:5060;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport=5060;received=80.230.219.70
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 INVITE
+Server: Sip EXpress router (0.8.12 (i386/linux))
+Content-Length: 0
+Warning: 392 200.68.120.81:5060 "Noisy feedback tells:  pid=32642 req_src_ip=80.230.219.70 req_src_port=5060 in_uri=sip:97239287044@voip.brujula.net out_uri=sip:97239287044@voip.brujula.net via_cnt==1"
+
+
+
+U 2005/07/04 09:41:23.308013 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:23.815816 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:24.827100 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:25.961798 200.68.120.81:5060 -> 192.168.1.2:5060
+
+SIP/2.0 408 Request Timeout
+Via: SIP/2.0/UDP 192.168.1.2:5060;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport=5060;received=80.230.219.70
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>;tag=a6a1c5f60faecf035a1ae5b6e96e979a-6167
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 INVITE
+Server: Sip EXpress router (0.8.12 (i386/linux))
+Content-Length: 0
+Warning: 392 200.68.120.81:5060 "Noisy feedback tells:  pid=32753 req_src_ip=80.230.219.70 req_src_port=5060 in_uri=sip:97239287044@voip.brujula.net out_uri=sip:97239287044@voip.brujula.net via_cnt==0"
+
+
+
+U 2005/07/04 09:41:25.969731 192.168.1.2:5060 -> 200.68.120.81:5060
+
+ACK sip:97239287044@voip.brujula.net SIP/2.0
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+Call-ID: 105090259-446faf7a@192.168.1.2
+Via: SIP/2.0/UDP 192.168.1.2:5060;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+To: <sip:97239287044@voip.brujula.net>;tag=a6a1c5f60faecf035a1ae5b6e96e979a-6167
+CSeq: 1 ACK
+Content-Length: 0
+
+
+
+U 2005/07/04 09:41:26.840071 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:30.856381 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:34.861859 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:38.867648 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:42.883325 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:46.888846 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:50.894601 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:54.910372 192.168.1.2:5060 -> 200.68.120.81:5060
+
+CANCEL sip:97239287044@voip.brujula.net SIP/2.0
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Content-Length: 0
+Max-Forwards: 70
+User-Agent: Nero SIPPS IP Phone Version 2.0.51.16
+
+
+
+U 2005/07/04 09:41:56.279089 200.68.120.81:5060 -> 192.168.1.2:5060
+
+SIP/2.0 408 Request Timeout
+Via: SIP/2.0/UDP 192.168.1.2;branch=z9hG4bKnp104984053-44ce4a41192.168.1.2;rport=5060;received=80.230.219.70
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>;tag=a6a1c5f60faecf035a1ae5b6e96e979a-e525
+Call-ID: 105090259-446faf7a@192.168.1.2
+CSeq: 1 CANCEL
+Server: Sip EXpress router (0.8.12 (i386/linux))
+Content-Length: 0
+Warning: 392 200.68.120.81:5060 "Noisy feedback tells:  pid=32753 req_src_ip=80.230.219.70 req_src_port=5060 in_uri=sip:97239287044@voip.brujula.net out_uri=sip:97239287044@voip.brujula.net via_cnt==0"
+
+
