@@ -69,6 +69,8 @@ var (
 		"Dialogs (Call-IDs) stored, after the match expression and -c filters.")
 	DialogsRotated = Default.Counter("sipgrep_dialogs_rotated_total",
 		"Dialogs removed to make room for new ones when the capture limit (-l) was reached.")
+	DialogsEvicted = Default.Counter("sipgrep_dialogs_evicted_total",
+		"Dialogs removed to keep the stored calls under the memory budget (--memory-limit).")
 
 	// RTP/RTCP packets matched to a stream of a call
 	RTPPackets = Default.Counter("sipgrep_rtp_packets_total",

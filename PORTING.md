@@ -82,6 +82,9 @@ Deliberate differences from sipgrep 2.x in `cli` mode:
 - Regex matching uses Go's RE2 (`regexp`), not PCRE2, so backreferences and
   other PCRE-only constructs are unavailable; the `-w` word match and the
   header filters were rewritten for RE2.
+- New in 3.0: `--output ndjson|json` (`--json` for short) prints the
+  messages, `-G` dialog CDRs and `-z` statistics as structured JSON records
+  instead of text (see README). The text output is unchanged and the default.
 
 ## How it was checked
 

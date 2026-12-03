@@ -85,6 +85,10 @@ type Call struct {
 	inActive  bool
 	activeSeq uint64
 	list      *CallList
+	// mem is the estimated memory held by the stored packets of the
+	// call, accounted in the list mem while stored is true
+	mem   int64
+	owner *CallList
 }
 
 // hdrCache is the value of a header in a dialog: the first message that
@@ -147,6 +151,7 @@ func (c *Call) AddMessage(msg *Msg) {
 	msg.Call = c
 	msg.Index = len(c.Msgs)
 	c.Msgs = append(c.Msgs, msg)
+	c.addMem(msgMemSize(msg))
 	// Only mutable filters need their cached result invalidated
 	if FilterGet(FilterPayload) != "" || FilterGet(FilterCallList) != "" {
 		c.filtered = -1
@@ -157,6 +162,7 @@ func (c *Call) AddMessage(msg *Msg) {
 // AddStream adds a RTP/RTCP stream to the call
 func (c *Call) AddStream(s *Stream) {
 	c.Streams = append(c.Streams, s)
+	c.addMem(streamOverhead)
 	c.changed = true
 	c.streamAdded(s)
 }
@@ -165,6 +171,10 @@ func (c *Call) AddStream(s *Stream) {
 func (c *Call) AddRTPPacket(p *packet.Packet) {
 	c.RTPPackets = append(c.RTPPackets, p)
 	c.changed = true
+	c.addMem(p.MemSize() + 8)
+	if c.owner != nil {
+		c.owner.enforceMemLimit(c)
+	}
 }
 
 // MsgCount returns the number of messages of the call
@@ -480,6 +490,7 @@ func (c *Call) trimTransactions(max int) bool {
 	kept := c.Msgs[:0]
 	for _, m := range c.Msgs {
 		if _, ok := drop[m.CSeq]; ok {
+			c.addMem(-m.mem)
 			continue
 		}
 		m.Index = len(kept)

@@ -243,3 +243,26 @@ func Lock() { captureLock.Lock() }
 
 // Unlock releases the global capture lock
 func Unlock() { captureLock.Unlock() }
+
+// Estimated bookkeeping of a stored packet besides its bytes: the Packet
+// and Frame structures and the slices that hold them
+const (
+	packetOverhead = int64(unsafe.Sizeof(Packet{}))
+	frameOverhead  = int64(unsafe.Sizeof(Frame{})) + 8
+)
+
+// MemSize estimates the memory held by the packet: its frames and, when it
+// is not a slice of one of them (TCP reassembly, TLS or SRTP decryption),
+// its payload.
+func (p *Packet) MemSize() int64 {
+	n := packetOverhead
+	aliased := false
+	for _, f := range p.Frames {
+		n += frameOverhead + int64(cap(f.Data))
+		aliased = aliased || within(p.Payload, f.Data)
+	}
+	if !aliased {
+		n += int64(cap(p.Payload))
+	}
+	return n
+}

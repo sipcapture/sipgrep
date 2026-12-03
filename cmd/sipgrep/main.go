@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,6 +71,8 @@ func usage() {
 		"    -F --no-config\t Do not read configuration from default config file\n"+
 		"    -T --text\t\t Save pcap to text file\n"+
 		"    -R --rotate\t\t Rotate calls when capture limit have been reached\n"+
+		"    --memory-limit\t Keep the stored calls under this memory (K, M, G; default unit M),\n"+
+		"            \t\t removing the oldest finished calls first\n"+
 		"    -t --telephone-event Capture and parse RTP telephone-event packets\n"+
 		"    -H --eep-send\t Homer sipcapture url (udp:X.X.X.X:XXXX or tcp:X.X.X.X:XXXX)\n"+
 		"    -L --eep-listen\t Listen for encapsulated packets (udp:X.X.X.X:XXXX or tcp:X.X.X.X:XXXX)\n"+
@@ -116,6 +119,7 @@ var longOpts = []getopt.LongOption{
 	{"no-rtp", false, optNoRTP},
 	{"output-size", true, optOutputSize}, {"output-files", true, optOutputFiles},
 	{"text-sort", false, optTextSort},
+	{"memory-limit", true, optMemLimit},
 	{"metrics", true, optMetrics},
 }
 
@@ -126,7 +130,8 @@ const (
 	optOutputSize  = 0x10002
 	optOutputFiles = 0x10003
 	optTextSort    = 0x10004
-	optMetrics     = 0x10005
+	optMemLimit    = 0x10005
+	optMetrics     = 0x10006
 )
 
 const shortOpts = "hVd:I:O:B:pqtW:k:crme:l:ivNqDL:H:ERf:FT:tP"
@@ -299,6 +304,8 @@ func run(args []string) int {
 			setting.SetValue(setting.CaptureOutFiles, o.Arg)
 		case optTextSort:
 			textSort = true
+		case optMemLimit:
+			setting.SetValue(setting.CaptureMemLimit, o.Arg)
 		case optMetrics:
 			setting.SetValue(setting.MetricsListen, o.Arg)
 		}
@@ -335,6 +342,20 @@ func run(args []string) int {
 
 	media.SetStandalone(mediaOnly)
 	sip.Init(limit, onlyCalls, noIncomplete)
+	if v := setting.Value(setting.CaptureMemLimit); v != "" {
+		size, err := capture.ParseSize(v)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Invalid memory limit %s\n", v)
+			return 1
+		}
+		sip.SetMemLimit(size)
+		// Let the Go garbage collector work towards the same budget
+		// (plus room for the rest of the program) instead of letting the
+		// heap grow to twice the live data. GOMEMLIMIT still wins.
+		if os.Getenv("GOMEMLIMIT") == "" {
+			debug.SetMemoryLimit(size + size/4 + 32<<20)
+		}
+	}
 	capture.Init(limit, rtpCapture, rotate, bufferSize)
 
 	// Don't listen HEP when reading files, unless -L asks for both

@@ -19,6 +19,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"io"
 	"os"
@@ -114,6 +115,55 @@ func TestGolden(t *testing.T) {
 			if !bytes.Equal([]byte(got), want) {
 				t.Errorf("output differs from %s (got %d bytes, want %d); first lines:\n%s",
 					golden, len(got), len(want), firstLines(got, 10))
+			}
+		})
+	}
+}
+
+// TestGoldenJSON compares the --output ndjson|json records with
+// testdata/golden/cli/*.ndjson and *.json, and checks that stdout is valid
+// JSON (the informational lines go to stderr). -update rewrites them.
+func TestGoldenJSON(t *testing.T) {
+	td := filepath.Join("..", "..", "testdata")
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{"json_match.ndjson", []string{"aaa.pcap", "--json", "INVITE"}},
+		{"json_context.ndjson", []string{"aaa.pcap", "--output", "ndjson", "-m", "-A", "1", "CANCEL"}},
+		{"json_report.ndjson", []string{"aaa.pcap", "--json", "-G"}},
+		{"json_report.json", []string{"aaa.pcap", "--output=json", "-G"}},
+		{"json_stats.ndjson", []string{"aaa.pcap", "--json", "-z", "1"}},
+		{"json_tcp.ndjson", []string{"tcp.pcap", "--json", "."}},
+		{"json_empty.json", []string{"aaa.pcap", "--output", "json", "THIS_DOES_NOT_MATCH"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"-I", filepath.Join(td, tc.args[0])}, tc.args[1:]...)
+			got := runCLI(t, args...)
+			if strings.HasSuffix(tc.name, ".ndjson") {
+				for i, ln := range strings.Split(strings.TrimRight(got, "\n"), "\n") {
+					if !json.Valid([]byte(ln)) {
+						t.Fatalf("line %d is not JSON: %s", i+1, ln)
+					}
+				}
+			} else if !json.Valid([]byte(got)) {
+				t.Fatalf("output is not one JSON document:\n%s", firstLines(got, 5))
+			}
+			golden := filepath.Join(td, "golden", "cli", tc.name)
+			if *update {
+				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal([]byte(got), want) {
+				t.Errorf("output differs from %s (got %d bytes, want %d); first lines:\n%s",
+					golden, len(got), len(want), firstLines(got, 3))
 			}
 		})
 	}
