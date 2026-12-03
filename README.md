@@ -3,27 +3,27 @@
 sipgrep is a terminal tool to capture, display and troubleshoot SIP signaling
 over IP networks.
 
-Version 3.0 is a **fusion of the two tools** that grew out of this idea: the
-classic grep-like sipgrep and [sngrep](https://github.com/irontec/sngrep).
-Both are reimplemented in Go in one static binary, and two subcommands pick
-which one you get:
+Version 3.0 is a **fusion of two tools, rewritten in Go as one**: the classic
+grep-like **sipgrep** and **[sngrep](https://github.com/irontec/sngrep)**.
+These two SIP tools, with a shared ancestry, are reunited here as equals in a
+single static binary — neither bolted onto the other. You pick the face you
+want with a subcommand:
 
-- `sipgrep sn <options>` — the full [sngrep](https://github.com/irontec/sngrep)
-  interface by Ivan Alonso (Kaian) and Irontec S.L., with all its features:
-  call list, call flow diagrams, raw messages, message diff, filters, RTP
-  stream analysis, HEP/EEP, TLS decryption and pcap export. This is the
-  default, so plain `sipgrep ...` is the sngrep interface and existing 3.0
-  commands keep working unchanged.
-- `sipgrep cli <options>` — the classic headless, line-oriented SIP grep of
-  the old sipgrep 2.x, with its original command-line options: regex match
-  expressions, From/To/Contact filters, colourised output, dialog/CDR
-  reports, statistics and HEP duplication.
+- `sipgrep cli <options>` — the classic headless, line-oriented SIP **grep**:
+  regex match expressions, From/To/Contact filters, colourised output,
+  dialog/CDR reports, statistics and HEP duplication.
+- `sipgrep sn <options>` — the full interactive **sngrep** experience by Ivan
+  Alonso (Kaian) and Irontec S.L.: call list, call flow diagrams, raw
+  messages, message diff, filters, RTP stream analysis, HEP/EEP, TLS
+  decryption and pcap export.
 
-So nothing from either project is lost: everything sngrep does and everything
-the old sipgrep did is available in 3.0, you just choose the mode. The whole
+Both lineages are first-class: everything sngrep does and everything the old
+sipgrep did lives in the same 3.0 binary — you just choose the mode. For
+backward compatibility `sn` is the default, so plain `sipgrep ...` opens the
+sngrep interface and existing 3.0 commands keep working unchanged. The whole
 thing builds to a single static binary with no ncurses or OpenSSL dependency.
-See [PORTING.md](PORTING.md) for the status of the port, how it was tested and
-the differences from sngrep and from sipgrep 2.x.
+See [PORTING.md](PORTING.md) for what was ported, how it was tested and the
+differences from both sngrep and sipgrep 2.x.
 
 The original ngrep based sipgrep 2.x C sources are still available on the
 `master` branch.
@@ -32,10 +32,10 @@ The original ngrep based sipgrep 2.x C sources are still available on the
 
 Once upon a time there was sipgrep. sipgrep inspired
 [sngrep](https://github.com/irontec/sngrep), and sngrep grew up to be the SIP
-tool everybody keeps open in a terminal. Now sipgrep 3.0 is sngrep rewritten
-in Go — and, with the `cli` mode, the old sipgrep lives on in the same binary.
-The circle is complete, the two tools are reunited, and the snake has politely
-bitten its own tail.
+tool everybody keeps open in a terminal. Now the two are rewritten in Go and
+fused into a single tool, as equals: sipgrep's grep and sngrep's live
+interface, side by side in one binary. The circle is complete, the two tools
+are reunited, and the snake has politely bitten its own tail.
 
 Why? sngrep is so loved that its issue tracker has turned into a small ocean,
 and its author, Ivan Alonso (Kaian), was swimming in it mostly alone. This

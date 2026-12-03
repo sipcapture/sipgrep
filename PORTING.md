@@ -65,9 +65,15 @@ CSV, `-A`/`-n`/`-S`/`-T`, `-I`/`-O`/`-P`/`-F`, HEP duplication (`-H`), the
 
 Deliberate differences from sipgrep 2.x in `cli` mode:
 
-- The friendly-scanner "kill" options (`-J`/`-j`/`-K`), which sent a crafted
-  SIP packet-of-death to crash a remote scanner, are **not** ported; they
-  print a notice and are ignored.
+- Friendly-scanner defence: `-J` and `-j` are ported. When a host probes the
+  local machine with the SipVicious User-Agent (`friendly-scanner`, or the one
+  given with `-j`), sipgrep replies to that source with the SipVicious stop
+  message — a well-formed `200 OK` carrying the sentinel From tag SipVicious
+  recognises as a request to stop scanning that host (not an exploit). It is
+  only ever sent in reply to a host that is actively scanning you. The `-K`
+  option (mass-send that message to an arbitrary IP/port range) is a proactive
+  sender rather than a reactive defence and is **not** ported; it prints a
+  notice and is ignored.
 - Reassembly is always on; `-a` (disable reassembly) is accepted but ignored.
 - `-R` (do not drop privileges) is a no-op: the Go build never drops
   privileges.
