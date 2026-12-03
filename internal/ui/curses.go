@@ -800,14 +800,13 @@ type mouseEvent struct {
 }
 
 var (
-	lastMouse      mouseEvent
-	mouseEnabled   bool
-	mousePressed   bool
-	lastClickTime  time.Time
-	lastClickY     int
-	lastClickX     int
-	pendingKeys    []int
-	pendingPasteRs []rune
+	lastMouse     mouseEvent
+	mouseEnabled  bool
+	mousePressed  bool
+	lastClickTime time.Time
+	lastClickY    int
+	lastClickX    int
+	pendingKeys   []int
 )
 
 func setMouse(enable bool) {
