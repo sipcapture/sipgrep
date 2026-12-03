@@ -54,7 +54,7 @@ so it was done the same evening.
 
 ## Build
 
-Go 1.21 or later is needed.
+Go 1.26 or later is needed.
 
 ```
 # default: static binary without cgo and libpcap; live capture with
@@ -156,14 +156,33 @@ arm64 on every push, and checks that the static libpcap build still works.
 
 `scripts/build-packages.sh <binary> <amd64|arm64> [outdir]` wraps a binary
 into `.deb` and `.rpm` packages (needs `dpkg-deb` and `rpmbuild`). They install
-`/usr/bin/sipgrep` and `/etc/sipgreprc` and have no runtime dependencies,
-since the binary is static.
+`/usr/bin/sipgrep`, `/etc/sipgreprc`, the man page (`docs/sipgrep.1`) and
+bash, zsh and fish completions (`completions/`), and have no runtime
+dependencies, since the binary is static.
 
 The CI builds the packages for amd64 and arm64 only when a GitHub release or
-pre-release is published with a tag that starts with `3.0` (`3.0.1`,
-`v3.0.1`, `3.0.1-rc1`), and attaches them and the static binaries to that
-release. Tag `3.0.1` gives package version `3.0.1-1`, and `3.0.1-rc1` gives
-`3.0.1~rc1-1`, which sorts below `3.0.1`.
+pre-release is published with a tag that starts with `3.` (`3.0.1`,
+`v3.1.0`, `3.1.0-rc1`), and attaches them, the static binaries, a
+`SHA256SUMS` file and an SPDX SBOM to that release. Tag `3.0.1` gives package
+version `3.0.1-1`, and `3.0.1-rc1` gives `3.0.1~rc1-1`, which sorts below
+`3.0.1`.
+
+### Container image
+
+The `Dockerfile` builds the static binary into an empty image (about 18 MB).
+A published 3.x release is pushed to `ghcr.io/sipcapture/sipgrep:<tag>`
+(and `:latest` for a final release).
+
+```
+docker run --rm -it --net=host --cap-add=NET_RAW --cap-add=NET_ADMIN ghcr.io/sipcapture/sipgrep -d any
+docker run --rm -v "$PWD:/data" ghcr.io/sipcapture/sipgrep cli -C -I /data/capture.pcap INVITE
+```
+
+### Homebrew
+
+`packaging/homebrew/sipgrep.rb` is a formula that builds from the release
+source. Copy it to `Formula/sipgrep.rb` of a `homebrew-tap` repository to
+install with `brew install <owner>/tap/sipgrep`.
 
 Run the tests with `go test ./...`, or `make test` for both capture builds
 (`make test-pcapcompare` compares the filter compiler with libpcap).
@@ -210,9 +229,10 @@ sipgrep cli -d eth0 -O out.pcap INVITE   # save matched packets to a pcap
 sipgrep cli -d eth0 -H udp:10.0.0.1:9060 # duplicate captured SIP as HEP
 ```
 
-`sipgrep cli -h` lists the grep-mode options. See `PORTING.md` for the few
-deliberate differences from sipgrep 2.x (the friendly-scanner "kill" options
-are not included, and matching uses Go's RE2 instead of PCRE2).
+`sipgrep cli -h` lists the grep-mode options. Coming from sngrep or
+sipgrep 2.x? [MIGRATING.md](MIGRATING.md) lists what to change (very
+little); `PORTING.md` has every deliberate difference (matching uses Go's RE2
+instead of PCRE2, `-K` is not included).
 
 ## Keys
 
