@@ -84,6 +84,7 @@ func usage() {
 		"    --output-size\t Rotate the -O file when it reaches this size (K, M, G; default unit M)\n"+
 		"    --output-files\t Keep only this many rotated -O files (default: all)\n"+
 		"    --text-sort\t\t Write -T messages in capture time order, not grouped by dialog\n"+
+		"    --metrics\t\t Serve Prometheus metrics at http://[host:]port/metrics (e.g. 9100)\n"+
 		"\n", version.Package)
 }
 
@@ -119,6 +120,7 @@ var longOpts = []getopt.LongOption{
 	{"output-size", true, optOutputSize}, {"output-files", true, optOutputFiles},
 	{"text-sort", false, optTextSort},
 	{"memory-limit", true, optMemLimit},
+	{"metrics", true, optMetrics},
 }
 
 // Ids of the long options without a short option
@@ -129,6 +131,7 @@ const (
 	optOutputFiles = 0x10003
 	optTextSort    = 0x10004
 	optMemLimit    = 0x10005
+	optMetrics     = 0x10006
 )
 
 const shortOpts = "hVd:I:O:B:pqtW:k:crme:l:ivNqDL:H:ERf:FT:tP"
@@ -303,6 +306,8 @@ func run(args []string) int {
 			textSort = true
 		case optMemLimit:
 			setting.SetValue(setting.CaptureMemLimit, o.Arg)
+		case optMetrics:
+			setting.SetValue(setting.MetricsListen, o.Arg)
 		}
 	}
 	if rtpCapture && setting.Disabled(setting.RTPParse) {
@@ -417,6 +422,15 @@ func run(args []string) int {
 				return 1
 			}
 		}
+	}
+
+	if addr := setting.Value(setting.MetricsListen); addr != "" {
+		srv, err := startMetrics(addr)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Couldn't start metrics server on %s: %v\n", addr, err)
+			return 1
+		}
+		defer srv.Close()
 	}
 
 	if err := capture.LaunchThreads(); err != nil {

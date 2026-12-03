@@ -274,6 +274,12 @@ Features requested in sngrep issues:
   of all dialogs sorted by capture time instead of grouped by dialog.
 - A frame that carries several messages (SCTP bundling, RTP over TCP) is
   written once to `-O` files.
+- **Prometheus metrics** (new in sipgrep 3.0, not in sngrep): `--metrics
+  [host:]port` (`metrics.listen`) serves capture, HEP, SIP, dialog/call and
+  RTP counters at `/metrics` (`internal/metrics`, README "Prometheus
+  metrics"). Also in `sipgrep cli`, where HEP packets received with `-L`
+  now go through the grep mode like captured ones (they went to the sngrep
+  storage before and were not printed).
 
 Known differences and limitations:
 

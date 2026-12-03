@@ -33,6 +33,7 @@ import (
 
 	"github.com/sipcapture/sipgrep/internal/capture"
 	"github.com/sipcapture/sipgrep/internal/getopt"
+	"github.com/sipcapture/sipgrep/internal/metrics"
 	"github.com/sipcapture/sipgrep/internal/packet"
 	"github.com/sipcapture/sipgrep/internal/sip"
 	"github.com/sipcapture/sipgrep/internal/version"
@@ -48,11 +49,13 @@ const shortOpts = "axNhCXViwmpevlDTRMGJgUs:n:c:q:H:d:A:I:O:S:F:P:f:t:j:K:Q:z:L:"
 const (
 	optOutput = 0x10000 + iota
 	optJSON
+	optMetrics
 )
 
 var longOpts = []getopt.LongOption{
 	{Name: "output", HasArg: true, Short: optOutput},
 	{Name: "json", HasArg: false, Short: optJSON},
+	{Name: "metrics", HasArg: true, Short: optMetrics},
 	{Name: "help", HasArg: false, Short: 'h'},
 	{Name: "version", HasArg: false, Short: 'V'},
 }
@@ -117,6 +120,8 @@ type options struct {
 
 	bpf       string
 	matchExpr string
+
+	metricsAddr string // --metrics
 }
 
 // Run executes the sipgrep 2.x compatible grep mode.
@@ -138,6 +143,8 @@ func Run(args []string) int {
 	}
 	for _, op := range opts {
 		switch op.Opt {
+		case optMetrics:
+			o.metricsAddr = op.Arg
 		case 'h':
 			usage()
 			return 0
@@ -418,6 +425,20 @@ func (o *options) run(tsDelta bool) int {
 	capture.SetPacketHandler(st.handle)
 	defer capture.SetPacketHandler(nil)
 
+	if o.metricsAddr != "" {
+		addr, err := metrics.ListenAddr(o.metricsAddr)
+		if err == nil {
+			var srv *metrics.Server
+			if srv, err = metrics.Default.Serve(addr); err == nil {
+				defer srv.Close()
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Couldn't start metrics server on %s: %v\n", o.metricsAddr, err)
+			return 1
+		}
+	}
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 
@@ -503,6 +524,7 @@ func usage() {
    --output FMT  is output format: text (default), ndjson (one JSON object
                  per line) or json (a JSON array)
    --json        is the same as --output ndjson
+   --metrics [host:]port  serve Prometheus metrics at http://host:port/metrics
 `)
 }
 

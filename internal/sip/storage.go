@@ -29,9 +29,28 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipcapture/sipgrep/internal/metrics"
 	"github.com/sipcapture/sipgrep/internal/packet"
 	"github.com/sipcapture/sipgrep/internal/setting"
 )
+
+// countMessage counts a SIP message in the metrics, by method or status
+// code; the label values are bounded (known methods, codes 100-699)
+func countMessage(msg *Msg) {
+	if msg.IsRequest() {
+		m := MethodString(msg.ReqResp)
+		if msg.ReqResp == MethodUnknown || m == "" {
+			m = "OTHER"
+		}
+		metrics.SIPRequests.With(m).Inc()
+		return
+	}
+	code := "other"
+	if msg.ReqResp >= 100 && msg.ReqResp <= 699 {
+		code = strconv.Itoa(msg.ReqResp)
+	}
+	metrics.SIPResponses.With(code).Inc()
+}
 
 // Limits
 const (
@@ -366,6 +385,7 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 	if l.getMsgReqResp(msg, payload) == 0 {
 		return nil
 	}
+	countMessage(msg)
 	newcall := false
 	call := l.callids[callid]
 	if call == nil {
@@ -405,6 +425,9 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 	}
 	call.AddMessage(msg)
 	call.retransCheck(msg)
+	if msg.Retrans != nil {
+		metrics.SIPRetransmissions.Inc()
+	}
 	if call.IsInvite() {
 		l.parseMsgMedia(msg, payload)
 		call.updateState(msg)
@@ -421,6 +444,7 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 		l.insertSorted(call)
 		l.own(call)
 		l.countUnrotated++
+		metrics.DialogsCreated.Inc()
 	}
 	l.enforceMemLimit(call)
 	l.changed = true
@@ -800,6 +824,7 @@ func (l *CallList) rotate() {
 		delete(l.callids, call.CallID)
 		l.removeActive(call)
 		l.disown(call)
+		metrics.DialogsRotated.Inc()
 		l.list = append(l.list[:i], l.list[i+1:]...)
 		l.list[len(l.list):cap(l.list)][0] = nil
 		return

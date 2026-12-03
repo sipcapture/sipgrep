@@ -160,6 +160,7 @@ const (
 	CaptureUploadCmd
 	CaptureMemLimit
 	Mode
+	MetricsListen
 	Count
 )
 
@@ -258,6 +259,7 @@ var settings = []Setting{
 	{CaptureUploadCmd, "capture.uploadcmd", FmtString, "", nil},
 	{CaptureMemLimit, "capture.memlimit", FmtString, "", nil},
 	{Mode, "mode", FmtEnum, "sn", enumMode},
+	{MetricsListen, "metrics.listen", FmtString, "", nil},
 }
 
 // ByID returns the setting with the given id (nil if not found)
