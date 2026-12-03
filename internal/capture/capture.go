@@ -128,7 +128,22 @@ var (
 	cfg         config
 	sigusr1     atomic.Bool
 	sourcesLock sync.Mutex
+	// packetHandler, when set, takes over parsing and output of every
+	// reassembled packet. The legacy sipgrep-2 "cli" grep mode uses it to
+	// reuse the capture, reassembly and HEP pipeline without the sngrep
+	// storage/UI model.
+	packetHandler func(*packet.Packet)
 )
+
+// SetPacketHandler installs a handler that receives every reassembled packet
+// (after IP and TCP reassembly) and takes over its parsing, matching, output
+// and dumping. Passing nil restores the default sngrep storage pipeline. The
+// handler runs under the packet lock, so only one runs at a time.
+func SetPacketHandler(h func(*packet.Packet)) { packetHandler = h }
+
+// EEPSend duplicates a packet to the configured HEP/EEP server (-H). It is a
+// no-op when no send URL was configured. Used by the cli grep mode.
+func EEPSend(pkt *packet.Packet) { eepSend(pkt) }
 
 // Init initializes the capture configuration
 func Init(limit int, rtpCapture, rotate bool, bufferSize int) {
@@ -565,6 +580,11 @@ func (s *Source) deliver(pkt *packet.Packet, link int) {
 		pkt.LinkType = link
 	}
 	packet.Lock()
+	if packetHandler != nil {
+		packetHandler(pkt)
+		packet.Unlock()
+		return
+	}
 	if parse(pkt) {
 		eepSend(pkt)
 		dumpPacket(pkt)

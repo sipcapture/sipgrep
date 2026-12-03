@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/sipcapture/sipgrep/internal/capture"
+	"github.com/sipcapture/sipgrep/internal/cli"
 	"github.com/sipcapture/sipgrep/internal/getopt"
 	"github.com/sipcapture/sipgrep/internal/keys"
 	"github.com/sipcapture/sipgrep/internal/media"
@@ -43,6 +44,8 @@ import (
 )
 
 func usage() {
+	fmt.Printf("Modes: %[1]s [sn] <options>   sngrep-compatible interface (default)\n"+
+		"       %[1]s cli <options>    classic grep-like sipgrep 2.x (\"%[1]s cli -h\")\n\n", version.Package)
 	fmt.Printf("Usage: %s [-hVcivNqrmDFtPRE] [-IO pcap_dump] [-d dev] [-l limit] [-B buffer]"+
 		" [-k keyfile] [--keylog keylog_file] [-f config_file] [-T text_file] [-e host:port] [-LH capture_url]"+
 		" [<match expression>] [<bpf filter>]\n\n"+
@@ -125,7 +128,24 @@ const (
 
 const shortOpts = "hVd:I:O:B:pqtW:k:crme:l:ivNqDL:H:ERf:FT:tP"
 
-func main() { os.Exit(run(os.Args[1:])) }
+func main() { os.Exit(dispatch(os.Args[1:])) }
+
+// dispatch routes to the capture mode subcommands:
+//
+//	sipgrep cli <opts>   classic grep-like sipgrep 2.x behaviour
+//	sipgrep sn  <opts>   sngrep-compatible interface (the 3.0 default)
+//	sipgrep     <opts>   same as "sn" so existing invocations keep working
+func dispatch(args []string) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "cli":
+			return cli.Run(args[1:])
+		case "sn":
+			return run(args[1:])
+		}
+	}
+	return run(args)
+}
 
 func run(args []string) int {
 	opts, rest, err := getopt.Parse(args, shortOpts, longOpts)
