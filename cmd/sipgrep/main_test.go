@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -99,4 +100,63 @@ func TestTextDump(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCLIMode runs the legacy "cli" grep subcommand over a capture file and
+// checks the headless grep-style output.
+func TestCLIMode(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "sipgrep")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", bin, ".")
+	build.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	td := filepath.Join("..", "..", "testdata")
+	run := func(args ...string) string {
+		cmd := exec.Command(bin, args...)
+		cmd.Dir = td
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		b, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("sipgrep %v: %v\n%s", args, err, b)
+		}
+		return string(b)
+	}
+
+	// Plain grep: matched messages are printed with a src -> dst header line.
+	out := run("cli", "-C", "-I", "aaa.pcap", "INVITE")
+	if !strings.Contains(out, "INVITE sip:") || !strings.Contains(out, " -> ") {
+		t.Errorf("cli INVITE output missing expected lines:\n%s", firstLines(out, 8))
+	}
+	if !strings.Contains(out, "match: INVITE") {
+		t.Errorf("cli did not echo the match expression")
+	}
+
+	// A non-matching expression prints no message bodies.
+	out = run("cli", "-C", "-I", "aaa.pcap", "THIS_DOES_NOT_MATCH_ANYTHING")
+	if strings.Contains(out, "INVITE sip:") {
+		t.Errorf("non-matching expression still printed messages:\n%s", firstLines(out, 8))
+	}
+
+	// -G prints a dialog report instead of per-message dumps.
+	out = run("cli", "-C", "-I", "aaa.pcap", "-G")
+	if !strings.Contains(out, "Dialog finished:") {
+		t.Errorf("cli -G missing dialog report:\n%s", firstLines(out, 8))
+	}
+
+	// -h works for the subcommand.
+	if out := run("cli", "-h"); !strings.Contains(out, "usage: sipgrep cli") {
+		t.Errorf("cli -h usage missing:\n%s", firstLines(out, 3))
+	}
+}
+
+func firstLines(s string, n int) string {
+	lines := strings.SplitN(s, "\n", n+1)
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	return strings.Join(lines, "\n")
 }

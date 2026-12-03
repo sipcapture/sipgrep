@@ -43,6 +43,40 @@ of ncurses. Windows, panels and forms are small Go types in
 `internal/ui/curses.go` and `internal/ui/form.go` that mimic the ncurses calls
 used by sngrep, so each panel stays close to its C version.
 
+## Capture modes (`cli` / `sn`)
+
+sipgrep 3.0 keeps the classic grep-like behaviour of the old C sipgrep 2.x
+(ngrep based) tool as a subcommand, so both tools live in one binary:
+
+| Command | Behaviour | Options |
+|---------|-----------|---------|
+| `sipgrep sn <options>` | sngrep-compatible interface and headless capture (the 3.0 default) | sngrep options (`main.c`) |
+| `sipgrep cli <options>` | classic headless, line-oriented SIP grep | sipgrep 2.x options |
+| `sipgrep <options>` | same as `sn`, so existing 3.0 invocations keep working | sngrep options |
+
+The `cli` mode is a Go reimplementation of `src/sipgrep.c` (on `master`) in
+`internal/cli`, built on the 3.0 capture, reassembly, HEP and pcap pipeline
+(via `capture.SetPacketHandler`) rather than wrapping the C code. It supports
+the regex match expression with `-i`/`-v`/`-w`/`-M`, the `-f`/`-t`/`-c`
+From/To/Contact header filters, colourised per-line output (`-C` to disable),
+dialog following and the `-G` CDR report (`-g`, `-m`), the `-z` statistics
+CSV, `-A`/`-n`/`-S`/`-T`, `-I`/`-O`/`-P`/`-F`, HEP duplication (`-H`), the
+`-q` auto-stop and `-Q` pcap split conditions, and the `-D` offline replay.
+
+Deliberate differences from sipgrep 2.x in `cli` mode:
+
+- The friendly-scanner "kill" options (`-J`/`-j`/`-K`), which sent a crafted
+  SIP packet-of-death to crash a remote scanner, are **not** ported; they
+  print a notice and are ignored.
+- Reassembly is always on; `-a` (disable reassembly) is accepted but ignored.
+- `-R` (do not drop privileges) is a no-op: the Go build never drops
+  privileges.
+- `-m` (disable dialog matching) still applies the regex match per message,
+  so the match expression is honoured (the C tool printed every message).
+- Regex matching uses Go's RE2 (`regexp`), not PCRE2, so backreferences and
+  other PCRE-only constructs are unavailable; the `-w` word match and the
+  header filters were rewritten for RE2.
+
 ## How it was checked
 
 - **Text dumps**: `sipgrep -N -q -I file -T out.txt` gives byte-identical
