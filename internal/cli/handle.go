@@ -50,10 +50,12 @@ type dialog struct {
 	term       int
 	termCode   int
 	registered bool
-	cdrInit    int64
-	cdrRing    int64
-	cdrConn    int64
-	cdrDisc    int64
+	cdrInit    time.Time
+	cdrRing    time.Time
+	cdrConn    time.Time
+	cdrDisc    time.Time
+	lastSeen   time.Time // timestamp of the last message of the dialog
+	seq        int       // creation order, tie-breaker for the report sort
 	from, to   string
 	ua         string
 	removeAt   int64 // unix time to purge, 0 when live
@@ -84,6 +86,9 @@ type state struct {
 
 	matchCount     int
 	afterRemaining int
+	dialogSeq      int
+
+	json *jsonWriter // structured output (--output ndjson|json), nil for text
 
 	prevTS      time.Time
 	prevDelayTS time.Time
@@ -147,7 +152,7 @@ func (st *state) handle(pkt *packet.Packet) {
 		if st.o.killUA != "" {
 			if p := parseSIP(msg); p.ua != "" && strings.Contains(p.ua, st.o.killUA) {
 				if st.o.quiet < 3 {
-					fmt.Printf("Killing friendly scanner [%s]...\n", st.o.killUA)
+					fmt.Fprintf(st.o.info(), "Killing friendly scanner [%s]...\n", st.o.killUA)
 				}
 				st.sendStop(pkt.Src)
 			}
@@ -160,7 +165,7 @@ func (st *state) handle(pkt *packet.Packet) {
 		if print {
 			matchedAny = true
 			if st.o.quiet < 3 {
-				st.printMessage(pkt, msg)
+				st.emitMessage(pkt, msg, false)
 			}
 			st.matchCount++
 			if st.o.maxMatches > 0 && st.matchCount >= st.o.maxMatches {
@@ -177,7 +182,7 @@ func (st *state) handle(pkt *packet.Packet) {
 	} else if st.afterRemaining > 0 {
 		st.afterRemaining--
 		if st.o.quiet < 3 {
-			st.printMessage(pkt, payload[:cap])
+			st.emitMessage(pkt, payload[:cap], true)
 		}
 		matchedAny = true
 	}
@@ -191,7 +196,7 @@ func (st *state) handle(pkt *packet.Packet) {
 // whether it should be printed and whether the rest of the packet must be
 // skipped (abort).
 func (st *state) process(pkt *packet.Packet, msg []byte, now time.Time) (print, abort bool) {
-	ts := pkt.Time().Unix()
+	ts := pkt.Time()
 
 	if !st.o.dialogMatch {
 		if st.o.stats {
@@ -228,7 +233,7 @@ func (st *state) process(pkt *packet.Packet, msg []byte, now time.Time) (print, 
 	return true, false
 }
 
-func (st *state) startDialog(p sipInfo, ts int64) {
+func (st *state) startDialog(p sipInfo, ts time.Time) {
 	kind := ""
 	switch p.method {
 	case "INVITE":
@@ -246,7 +251,10 @@ func (st *state) startDialog(p sipInfo, ts int64) {
 	default:
 		return // ACK / BYE / CANCEL without a prior dialog: nothing to start
 	}
+	st.dialogSeq++
 	st.dialogs[p.callID] = &dialog{
+		seq:      st.dialogSeq,
+		lastSeen: ts,
 		callID:   p.callID,
 		kind:     kind,
 		initCSeq: p.cseqNum,
@@ -257,7 +265,10 @@ func (st *state) startDialog(p sipInfo, ts int64) {
 	}
 }
 
-func (st *state) updateDialog(d *dialog, p sipInfo, ts int64) {
+func (st *state) updateDialog(d *dialog, p sipInfo, ts time.Time) {
+	if ts.After(d.lastSeen) {
+		d.lastSeen = ts
+	}
 	if !p.isRequest { // response
 		switch p.cseqMethod {
 		case "INVITE":
@@ -314,13 +325,13 @@ func (st *state) updateDialog(d *dialog, p sipInfo, ts int64) {
 	case "INVITE":
 		if !p.hasToTag && d.initCSeq < p.cseqNum { // re-INVITE / new transaction
 			d.initCSeq = p.cseqNum
-			d.cdrInit, d.cdrRing, d.cdrConn, d.cdrDisc = ts, 0, 0, 0
+			d.cdrInit, d.cdrRing, d.cdrConn, d.cdrDisc = ts, time.Time{}, time.Time{}, time.Time{}
 			d.term, d.termCode = termNone, 0
 		}
 	case "REGISTER":
 		if d.initCSeq < p.cseqNum {
 			d.initCSeq = p.cseqNum
-			d.cdrInit, d.cdrRing, d.cdrConn, d.cdrDisc = ts, 0, 0, 0
+			d.cdrInit, d.cdrRing, d.cdrConn, d.cdrDisc = ts, time.Time{}, time.Time{}, time.Time{}
 			d.term, d.termCode, d.registered = termNone, 0, false
 		}
 	case "BYE":
@@ -358,12 +369,13 @@ func (st *state) finish() {
 	}
 	if st.o.stats {
 		st.dumpStats(st.lastStatsUnix(), time.Now().Unix())
-		return
-	}
-	if st.o.report {
+	} else if st.o.report {
 		for _, d := range st.sortedDialogs() {
 			st.printReport(d)
 		}
+	}
+	if st.json != nil {
+		st.json.close()
 	}
 }
 
@@ -372,7 +384,15 @@ func (st *state) sortedDialogs() []*dialog {
 	for _, d := range st.dialogs {
 		ds = append(ds, d)
 	}
-	sort.Slice(ds, func(i, j int) bool { return ds[i].cdrInit < ds[j].cdrInit })
+	sort.Slice(ds, func(i, j int) bool {
+		// Whole seconds keep the sipgrep 2.x order; the creation order makes
+		// ties deterministic.
+		a, b := ds[i].cdrInit.Unix(), ds[j].cdrInit.Unix()
+		if a != b {
+			return a < b
+		}
+		return ds[i].seq < ds[j].seq
+	})
 	return ds
 }
 

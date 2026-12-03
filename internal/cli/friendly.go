@@ -65,6 +65,6 @@ func (st *state) sendStop(dst packet.Address) {
 		return
 	}
 	if st.o.quiet < 3 {
-		fmt.Printf("Sending the stop packet to friendly scanner %s\n", addr)
+		fmt.Fprintf(st.o.info(), "Sending the stop packet to friendly scanner %s\n", addr)
 	}
 }

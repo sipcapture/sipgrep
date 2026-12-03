@@ -208,7 +208,39 @@ sipgrep cli -I capture.pcap -G           # print a dialog CDR report
 sipgrep cli -I capture.pcap -z 60        # method/response statistics (CSV)
 sipgrep cli -d eth0 -O out.pcap INVITE   # save matched packets to a pcap
 sipgrep cli -d eth0 -H udp:10.0.0.1:9060 # duplicate captured SIP as HEP
+sipgrep cli --json -d eth0 | jq .       # one JSON object per message (NDJSON)
 ```
+
+#### JSON / NDJSON output
+
+`--output ndjson` (or the short `--json`) writes one JSON object per line
+instead of the coloured text, so the output streams straight into `jq`, ELK,
+Loki or anything else that reads JSON lines. `--output json` writes the same
+objects as one JSON array; `--output text` is the default. In JSON mode the
+informational lines (`input:`, `filter:`, `match:`) go to stderr, so stdout is
+always valid JSON.
+
+```
+sipgrep cli --json -d eth0 INVITE | jq -r '[.ts, .src_ip, .method // .status, .call_id] | @tsv'
+sipgrep cli --json -I capture.pcap -G | jq 'select(.connected) | .duration_sec'
+sipgrep cli --output json -I capture.pcap > messages.json
+```
+
+Each record has a `type`:
+
+- `message`, one per printed SIP message: `ts` (RFC 3339, UTC, microseconds),
+  `ts_us`, `transport`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, `request`,
+  `method` and `ruri` or `status` and `reason`, `call_id`, `cseq`,
+  `cseq_method`, `from`, `from_user`, `from_tag`, `to`, `to_user`, `to_tag`,
+  `user_agent`, `size` and the raw `payload`. Trailing packets printed by `-A`
+  carry `"context": true`.
+- `dialog`, one per dialog with `-G`: `call_id`, `kind` (Call, Registration,
+  ...), `from`/`to` and their users, `user_agent`, `init_ts`, `ring_ts`,
+  `answer_ts`, `end_ts`, `last_ts`, `pdd_sec`, `wta_sec`, `duration_sec`,
+  `sdt_sec`, `connected`, `registered`, `terminated`, `reason` and `status`.
+  For a dialog still open, durations run to its last message.
+- `stats`, one per counter row with `-z`: `start`, `stop`, `key`, `method`,
+  `cseq_method`, `request`, `count`.
 
 `sipgrep cli -h` lists the grep-mode options. See `PORTING.md` for the few
 deliberate differences from sipgrep 2.x (the friendly-scanner "kill" options

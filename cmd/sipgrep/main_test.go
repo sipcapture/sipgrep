@@ -22,6 +22,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,4 +200,72 @@ func firstLines(s string, n int) string {
 		lines = lines[:n]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// TestCLIJSONGolden checks the structured output of "sipgrep cli --output"
+// against golden files: stdout must be valid NDJSON (or one JSON array) and
+// byte-identical to testdata/golden/cli_*. Regenerate with
+// SIPGREP_UPDATE_GOLDEN=1 go test -run TestCLIJSONGolden ./cmd/sipgrep
+func TestCLIJSONGolden(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "sipgrep")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", bin, ".")
+	build.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	td := filepath.Join("..", "..", "testdata")
+	cases := []struct {
+		golden string
+		args   []string
+	}{
+		{"cli_aaa_invite.ndjson", []string{"--json", "-I", "aaa.pcap", "INVITE"}},
+		{"cli_aaa_context.ndjson", []string{"--output", "ndjson", "-I", "aaa.pcap", "-m", "-A", "1", "CANCEL"}},
+		{"cli_aaa_report.ndjson", []string{"--json", "-I", "aaa.pcap", "-G"}},
+		{"cli_aaa_report.json", []string{"--output=json", "-I", "aaa.pcap", "-G"}},
+		{"cli_tcp.ndjson", []string{"--json", "-I", "tcp.pcap"}},
+		{"cli_empty.json", []string{"--output", "json", "-I", "aaa.pcap", "THIS_DOES_NOT_MATCH"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.golden, func(t *testing.T) {
+			cmd := exec.Command(bin, append([]string{"cli"}, tc.args...)...)
+			cmd.Dir = td
+			cmd.Env = append(os.Environ(), "SIPGREPRC=/dev/null", "HOME="+t.TempDir())
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("sipgrep cli %v: %v\n%s", tc.args, err, stderr.String())
+			}
+			got := stdout.Bytes()
+
+			// stdout must be machine-readable only: informational lines
+			// (input, filter, match) go to stderr in JSON mode.
+			if strings.HasSuffix(tc.golden, ".ndjson") {
+				for i, ln := range bytes.Split(bytes.TrimRight(got, "\n"), []byte("\n")) {
+					if !json.Valid(ln) {
+						t.Fatalf("line %d is not JSON: %s", i+1, ln)
+					}
+				}
+			} else if !json.Valid(got) {
+				t.Fatalf("output is not a JSON document:\n%s", firstLines(string(got), 5))
+			}
+			path := filepath.Join(td, "golden", tc.golden)
+			if os.Getenv("SIPGREP_UPDATE_GOLDEN") != "" {
+				if err := os.WriteFile(path, got, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("output differs from golden %s (got %d bytes, want %d)\n%s",
+					tc.golden, len(got), len(want), firstLines(string(got), 3))
+			}
+		})
+	}
 }

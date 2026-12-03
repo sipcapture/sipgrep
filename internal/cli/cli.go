@@ -23,6 +23,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strconv"
@@ -39,6 +40,26 @@ import (
 
 // shortOpts mirrors the getopt string of sipgrep 2.x.
 const shortOpts = "axNhCXViwmpevlDTRMGJgUs:n:c:q:H:d:A:I:O:S:F:P:f:t:j:K:Q:z:L:"
+
+// long-only option identifiers
+const (
+	optOutput = 0x10000 + iota
+	optJSON
+)
+
+var longOpts = []getopt.LongOption{
+	{Name: "output", HasArg: true, Short: optOutput},
+	{Name: "json", HasArg: false, Short: optJSON},
+	{Name: "help", HasArg: false, Short: 'h'},
+	{Name: "version", HasArg: false, Short: 'V'},
+}
+
+// output formats
+const (
+	formatText = iota
+	formatNDJSON
+	formatJSON
+)
 
 // split/stop condition types
 const (
@@ -62,7 +83,8 @@ type options struct {
 	ignoreBad   bool // -x
 	stats       bool // -z statistics mode
 
-	quiet int // verbosity (sipgrep 2 "quiet" level)
+	quiet  int // verbosity (sipgrep 2 "quiet" level)
+	format int // formatText, formatNDJSON or formatJSON
 
 	maxMatches int
 	matchAfter int
@@ -105,7 +127,7 @@ func Run(args []string) int {
 		portrange:   "5060-5061",
 	}
 
-	opts, rest, err := getopt.Parse(args, shortOpts, nil)
+	opts, rest, err := getopt.Parse(args, shortOpts, longOpts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		usage()
@@ -119,6 +141,20 @@ func Run(args []string) int {
 		case 'V':
 			fmt.Printf("sipgrep: V%s\n", version.Version)
 			return 0
+		case optJSON:
+			o.format = formatNDJSON
+		case optOutput:
+			switch strings.ToLower(op.Arg) {
+			case "text":
+				o.format = formatText
+			case "ndjson", "jsonl":
+				o.format = formatNDJSON
+			case "json":
+				o.format = formatJSON
+			default:
+				fmt.Fprintf(os.Stderr, "unknown output format %q: use text, ndjson or json\n", op.Arg)
+				return 1
+			}
 		case 'x':
 			o.ignoreBad = true
 		case 'a':
@@ -253,7 +289,7 @@ func (o *options) run(tsDelta bool) int {
 	// A lone existing-file argument is almost always a forgotten -I.
 	if o.matchExpr != "" && o.bpf == "" && len(o.readFiles) == 0 && o.device == "" {
 		if _, statErr := os.Stat(o.matchExpr); statErr == nil {
-			fmt.Printf("%s seems to be a file: You forgot -I flag?\n", o.matchExpr)
+			fmt.Fprintf(o.info(), "%s seems to be a file: You forgot -I flag?\n", o.matchExpr)
 			return 0
 		}
 	}
@@ -287,7 +323,7 @@ func (o *options) run(tsDelta bool) int {
 			return 1
 		}
 		if o.quiet < 2 {
-			fmt.Printf("input: %s\n", f)
+			fmt.Fprintf(o.info(), "input: %s\n", f)
 		}
 	}
 	if len(o.readFiles) == 0 {
@@ -304,7 +340,7 @@ func (o *options) run(tsDelta bool) int {
 				return 1
 			}
 			if o.quiet < 2 {
-				fmt.Printf("interface: %s\n", d)
+				fmt.Fprintf(o.info(), "interface: %s\n", d)
 			}
 		}
 	}
@@ -336,9 +372,9 @@ func (o *options) run(tsDelta bool) int {
 		}
 	}
 	if o.quiet < 2 {
-		fmt.Printf("filter: %s\n", bpf)
+		fmt.Fprintf(o.info(), "filter: %s\n", bpf)
 		if o.matchExpr != "" {
-			fmt.Printf("%smatch: %s\n", map[bool]string{true: "don't ", false: ""}[o.invert], o.matchExpr)
+			fmt.Fprintf(o.info(), "%smatch: %s\n", map[bool]string{true: "don't ", false: ""}[o.invert], o.matchExpr)
 		}
 	}
 
@@ -352,7 +388,7 @@ func (o *options) run(tsDelta bool) int {
 		}
 		dumper = d
 		if o.quiet < 2 {
-			fmt.Printf("output: %s\n", o.dumpFile)
+			fmt.Fprintf(o.info(), "output: %s\n", o.dumpFile)
 		}
 	}
 
@@ -367,7 +403,10 @@ func (o *options) run(tsDelta bool) int {
 		live:      live,
 	}
 	st.writeDeadline = st.start.Add(time.Duration(o.splitValue) * time.Second)
-	if o.stats {
+	if o.format != formatText {
+		st.json = newJSONWriter(os.Stdout, o.format == formatJSON)
+	}
+	if o.stats && st.json == nil {
 		fmt.Println("starttime;stoptime;key;method;cseq;request;count")
 	}
 
@@ -404,11 +443,21 @@ loop:
 	return 0
 }
 
+// info returns where informational lines (input, filter, notices) go: stdout
+// for the text output, stderr for JSON so that stdout stays machine-readable.
+func (o *options) info() io.Writer {
+	if o.format != formatText {
+		return os.Stderr
+	}
+	return os.Stdout
+}
+
 func usage() {
 	fmt.Print(`usage: sipgrep cli <-ahNViwgGJjpevxlDTRMmqC> <-IO pcap_dump> <-n num> <-d dev> <-A num>
              <-s snaplen> <-S limitlen> <-c contact user> <-f from user>
              <-t to user> <-H capture url> <-q autostop cond.> <-Q split cond.>
-             <-P portrange> <-F file> <-z duration> <match expression> <bpf filter>
+             <-P portrange> <-F file> <-z duration> <--output text|ndjson|json>
+             <match expression> <bpf filter>
    -h  is help/usage
    -V  is version information
    -e  is show empty packets
@@ -446,6 +495,9 @@ func usage() {
    -P  is use specified portrange instead of default 5060-5061
    -d  is use specified device instead of the pcap default
    -z  is make statistics count maximum <duration> seconds
+   --output FMT  is output format: text (default), ndjson (one JSON object
+                 per line) or json (a JSON array)
+   --json        is the same as --output ndjson
 `)
 }
 
