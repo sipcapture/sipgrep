@@ -20,6 +20,8 @@ package sip
 import (
 	"slices"
 	"unsafe"
+
+	"github.com/sipcapture/sipgrep/internal/metrics"
 )
 
 // Memory limit of the stored calls (capture.memlimit, --memory-limit).
@@ -167,5 +169,6 @@ func (l *CallList) enforceMemLimit(keep *Call) {
 		l.disown(c)
 	}
 	l.memEvicted += len(drop)
+	metrics.DialogsEvicted.Add(uint64(len(drop)))
 	l.changed = true
 }

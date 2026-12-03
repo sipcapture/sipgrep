@@ -102,6 +102,8 @@ type afHandle struct {
 	// through the previous filter
 	match      atomic.Pointer[pcapfilter.Matcher]
 	matchUntil atomic.Int64
+	// kernel counters accumulated by captureStats (under mu)
+	statRecv, statDrop uint64
 }
 
 // ringLayout returns the block and frame size of a ring of about buffer
@@ -448,4 +450,19 @@ func Devices() ([]string, error) {
 // Features returns the optional features compiled in
 func Features() string {
 	return " * Compiled with AF_PACKET live capture support (without libpcap).\n"
+}
+
+// captureStats returns the packets received and dropped by the kernel on
+// the socket since it was opened. PACKET_STATISTICS resets the kernel
+// counters on every read, so they are accumulated here.
+func (h *afHandle) captureStats() (recv, drop uint64, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.fd >= 0 && !h.closed.Load() {
+		if st, err := unix.GetsockoptTpacketStatsV3(h.fd, unix.SOL_PACKET, unix.PACKET_STATISTICS); err == nil {
+			h.statRecv += uint64(st.Packets)
+			h.statDrop += uint64(st.Drops)
+		}
+	}
+	return h.statRecv, h.statDrop, true
 }

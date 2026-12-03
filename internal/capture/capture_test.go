@@ -206,3 +206,16 @@ func TestOfflineRTP(t *testing.T) {
 		t.Errorf("RTCP info %+v", rtcp.RTCP)
 	}
 }
+
+// Packets received over HEP go to the packet handler of the cli grep mode,
+// like captured packets, instead of the sngrep storage
+func TestHEPPacketHandler(t *testing.T) {
+	var got []*packet.Packet
+	SetPacketHandler(func(p *packet.Packet) { got = append(got, p) })
+	defer SetPacketHandler(nil)
+	p := testPacket(4, "10.0.0.1", "10.0.0.2")
+	eepParsePacket(p)
+	if len(got) != 1 || got[0] != p {
+		t.Fatalf("handler got %d packets", len(got))
+	}
+}

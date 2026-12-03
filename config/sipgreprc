@@ -48,6 +48,10 @@
 # set capture.uploadcmd curl -sS -F file=@%f https://example.com/upload
 # set capture.uploadcmd scp %f archive:/srv/pcap/
 
+## Serve Prometheus metrics at http://host:port/metrics (same as --metrics).
+## A bare port listens on all addresses
+# set metrics.listen 127.0.0.1:9100
+
 ## Default capture keyfile for TLS transport
 # set capture.keyfile /etc/ssl/key.pem
 
