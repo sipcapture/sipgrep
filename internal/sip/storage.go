@@ -71,6 +71,13 @@ type CallList struct {
 	lastIndex      int
 	callids        map[string]*Call
 	countUnrotated int
+	// lastExpire is the second (of packet time) of the last expiration
+	// check of the active calls
+	lastExpire     int64
+	// activeSeq numbers the calls added to the active list and byDst
+	// indexes their streams by destination (see streamindex.go)
+	activeSeq uint64
+	byDst     map[packet.Address][]dstRef
 	limit          int
 	onlyCalls      bool
 	ignoreIncomp   bool
@@ -129,19 +136,68 @@ func Init(limit int, onlyCalls, noIncomplete bool) {
 	AttrRegisterHeaders(setting.Value(setting.CLHeaders))
 }
 
+// activeExpire removes from the active list the calls that ended more
+// than CallActiveGraceSecs ago. Expiration works with whole seconds, so the
+// list is only checked once per second of packet time: checking it for
+// every message made the capture quadratic with the number of active
+// calls.
 func (l *CallList) activeExpire(now time.Time) {
-	for i := len(l.active) - 1; i >= 0; i-- {
-		call := l.active[i]
-		if call.IsActive() {
-			continue
+	sec := now.Unix()
+	if sec == l.lastExpire {
+		return
+	}
+	l.lastExpire = sec
+	n := 0
+	for _, call := range l.active {
+		if !call.IsActive() {
+			if last := call.LastMsg(); last != nil && sec-last.Time().Unix() > CallActiveGraceSecs {
+				l.indexCall(call, false)
+				call.inActive = false
+				continue
+			}
 		}
-		last := call.LastMsg()
-		if last == nil {
-			continue
+		l.active[n] = call
+		n++
+	}
+	clear(l.active[n:])
+	l.active = l.active[:n]
+}
+
+// addActive appends a call to the active calls list
+func (l *CallList) addActive(call *Call) {
+	if !call.inActive {
+		l.activeSeq++
+		call.inActive, call.activeSeq, call.list = true, l.activeSeq, l
+		l.active = append(l.active, call)
+		l.indexCall(call, true)
+	}
+}
+
+// removeActive removes a call from the active calls list
+func (l *CallList) removeActive(call *Call) {
+	if !call.inActive {
+		return
+	}
+	l.indexCall(call, false)
+	call.inActive = false
+	for j, a := range l.active {
+		if a == call {
+			l.active = append(l.active[:j], l.active[j+1:]...)
+			l.active[len(l.active):cap(l.active)][0] = nil
+			break
 		}
-		if now.Unix()-last.Time().Unix() > CallActiveGraceSecs {
-			l.active = append(l.active[:i], l.active[i+1:]...)
-		}
+	}
+}
+
+// resetActive sets the active calls list
+func (l *CallList) resetActive(active []*Call) {
+	for _, c := range l.active {
+		c.inActive = false
+	}
+	l.active = l.active[:0:0]
+	l.byDst = nil
+	for _, c := range active {
+		l.addActive(c)
 	}
 }
 
@@ -226,6 +282,11 @@ func cstr(b []byte) string {
 		}
 	}
 	return string(b)
+}
+
+// StartsMessage tells if data starts like a SIP request or response
+func StartsMessage(data []byte) bool {
+	return calls.regValid.Match(data)
 }
 
 // ValidatePacket checks if packet payload is a complete SIP message.
@@ -342,8 +403,8 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 		l.parseMsgMedia(msg, payload)
 		call.updateState(msg)
 		l.parseExtraHeaders(msg, payload)
-		if call.IsActive() && !l.isActive(call) {
-			l.active = append(l.active, call)
+		if call.IsActive() {
+			l.addActive(call)
 		}
 	}
 	if max := setting.IntValue(setting.SIPMaxTransactions); max > 0 {
@@ -358,14 +419,7 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 	return msg
 }
 
-func (l *CallList) isActive(call *Call) bool {
-	for _, c := range l.active {
-		if c == call {
-			return true
-		}
-	}
-	return false
-}
+func (l *CallList) isActive(call *Call) bool { return call.inActive }
 
 func (l *CallList) getMsgReqResp(msg *Msg, payload string) int {
 	if msg.ReqResp != 0 {
@@ -599,15 +653,55 @@ func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
 }
 
 func (l *CallList) parseExtraHeaders(msg *Msg, payload string) {
-	if v, ok := submatch(l.regReason, payload, 1); ok {
+	// These expressions are not anchored: the regexp engine would try
+	// them at every position of every message
+	if !mayContainFold(payload, "reason:") {
+	} else if v, ok := submatch(l.regReason, payload, 1); ok {
 		msg.Call.ReasonTxt = v
 	}
-	if v, ok := submatch(l.regWarning, payload, 1); ok && v != "" {
+	if !mayContainFold(payload, "warning:") {
+	} else if v, ok := submatch(l.regWarning, payload, 1); ok && v != "" {
 		if len(v) > 9 {
 			v = v[:9]
 		}
 		msg.Call.Warning = setting.Atoi(v)
 	}
+}
+
+// mayContainFold tells if s may contain lit (lower case ASCII) with
+// case-insensitive matching: it is a quick check before running a (?i)
+// expression. Non ASCII text always may (Unicode case folding maps some
+// letters, like the Kelvin sign, to ASCII ones).
+func mayContainFold(s, lit string) bool {
+	first := lit[0]
+	for i := 0; i+len(lit) <= len(s); i++ {
+		c := s[i]
+		if c >= 0x80 {
+			return true
+		}
+		if c|0x20 != first {
+			continue
+		}
+		j := 1
+		for ; j < len(lit); j++ {
+			d := s[i+j]
+			if d >= 0x80 {
+				return true
+			}
+			if d != lit[j] && (d|0x20 != lit[j] || lit[j] < 'a' || lit[j] > 'z') {
+				break
+			}
+		}
+		if j == len(lit) {
+			return true
+		}
+	}
+	for i := len(s) - len(lit) + 1; i < len(s); i++ {
+		if i >= 0 && s[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
 }
 
 // HasChanged returns true if the call list changed since the last check
@@ -661,7 +755,7 @@ func FindByCallID(callid string) *Call { return calls.callids[callid] }
 func Clear() {
 	calls.callids = map[string]*Call{}
 	calls.list = nil
-	calls.active = nil
+	calls.resetActive(nil)
 }
 
 // ClearSoft removes all calls not matching the current filter
@@ -679,7 +773,8 @@ func ClearSoft() {
 			active = append(active, c)
 		}
 	}
-	calls.list, calls.active = list, active
+	calls.list = list
+	calls.resetActive(active)
 }
 
 // Rotate removes the oldest unlocked call
@@ -691,13 +786,9 @@ func (l *CallList) rotate() {
 			continue
 		}
 		delete(l.callids, call.CallID)
-		for j, a := range l.active {
-			if a == call {
-				l.active = append(l.active[:j], l.active[j+1:]...)
-				break
-			}
-		}
+		l.removeActive(call)
 		l.list = append(l.list[:i], l.list[i+1:]...)
+		l.list[len(l.list):cap(l.list)][0] = nil
 		return
 	}
 }

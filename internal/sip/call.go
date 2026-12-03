@@ -80,6 +80,11 @@ type Call struct {
 	// identity caches the STIR/SHAKEN Identity of the dialog
 	identity hdrCache
 	ident    *Identity
+	// inActive tells if the call is in the active calls list, activeSeq
+	// its order there and list the call list that indexes its streams
+	inActive  bool
+	activeSeq uint64
+	list      *CallList
 }
 
 // hdrCache is the value of a header in a dialog: the first message that
@@ -153,6 +158,7 @@ func (c *Call) AddMessage(msg *Msg) {
 func (c *Call) AddStream(s *Stream) {
 	c.Streams = append(c.Streams, s)
 	c.changed = true
+	c.streamAdded(s)
 }
 
 // AddRTPPacket stores a RTP packet in the call
