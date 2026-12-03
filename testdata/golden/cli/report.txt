@@ -1,0 +1,80 @@
+-----------------------------------------------
+Dialog finished: [105090259-446faf7a@192.168.1.2]
+Type: Call
+From: "arik" <sip:816666@voip.brurjula.net>;tag=6433ef9
+To: <sip:97239287044@voip.brujula.net>
+UAC: Nero SIPPS IP Phone Version 2.0.51.16
+CDR init ts: 1120470049
+SDT: 65 sec
+CDR termination ts: 1120470114
+Was connected: NO
+REASON: 408
+-----------------------------------------------
+
+-----------------------------------------------
+Dialog finished: [85216695-42dcdb1d@192.168.1.2]
+Type: Call
+From: "arik" <sip:voi18062@sip.cybercity.dk>;tag=51449dc
+To: <sip:0097239287044@sip.cybercity.dk>
+UAC: Nero SIPPS IP Phone Version 2.0.51.16
+CDR init ts: 1120470267
+SDT: 1 sec
+CDR termination ts: 1120470268
+Was connected: NO
+REASON: 403
+-----------------------------------------------
+
+-----------------------------------------------
+Dialog finished: [578222729-4665d775@578222732-4665d772]
+Registration
+From: <sip:voi18063@sip.cybercity.dk>;tag=903df0a
+To: <sip:voi18063@sip.cybercity.dk>
+UAC: Nero SIPPS IP Phone Version 2.0.51.16
+CDR init ts: 1120470509
+CDR termination: 1120470509
+SDT: 0 sec
+Was registered: NO
+REASON: 401
+-----------------------------------------------
+
+-----------------------------------------------
+Dialog finished: [24487391-449bf2a0@192.168.1.2]
+Type: Call
+From: "arik" <sip:35104723@sip.cybercity.dk>;tag=175a1dd
+To: <sip:0097239287044@sip.cybercity.dk>
+UAC: Nero SIPPS IP Phone Version 2.0.51.16
+CDR init ts: 1120470899
+SDT: 1 sec
+CDR termination ts: 1120470900
+Was connected: NO
+REASON: 403
+-----------------------------------------------
+
+-----------------------------------------------
+Dialog finished: [11894297-4432a9f8@192.168.1.2]
+Type: Call
+From: "arik" <sip:35104723@sip.cybercity.dk>;tag=b56e6e
+To: <sip:35104724@sip.cybercity.dk>
+UAC: Nero SIPPS IP Phone Version 2.0.51.16
+CDR init ts: 1120470983
+CDR ringing ts: 1120470984
+SRD(PDD): 1 sec
+SDT: 1 sec
+CDR termination ts: 1120470984
+Was connected: NO
+REASON: 480
+-----------------------------------------------
+
+-----------------------------------------------
+Dialog finished: [29858147-465b0752@29858051-465b07b2]
+Registration
+From: <sip:35104723@sip.cybercity.dk>;tag=1b89bcd
+To: <sip:35104723@sip.cybercity.dk>
+UAC: Nero SIPPS IP Phone Version 2.0.51.16
+CDR init ts: 1120471018
+CDR termination ts: 1120471018
+SDT: 0 sec
+Was registered: YES
+REASON: 200
+-----------------------------------------------
+

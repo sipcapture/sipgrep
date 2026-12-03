@@ -45,10 +45,17 @@ install -D -m 0644 "$ROOT/config/sipgreprc" "$STAGE/etc/sipgreprc"
 install -D -m 0644 "$ROOT/README.md" "$STAGE/usr/share/doc/$NAME/README.md"
 install -D -m 0644 "$ROOT/NOTICE" "$STAGE/usr/share/doc/$NAME/NOTICE"
 install -D -m 0644 "$ROOT/COPYING" "$STAGE/usr/share/doc/$NAME/copyright"
+install -D -m 0644 "$ROOT/MIGRATING.md" "$STAGE/usr/share/doc/$NAME/MIGRATING.md"
+mkdir -p "$STAGE/usr/share/man/man1"
+gzip -9n < "$ROOT/docs/sipgrep.1" > "$STAGE/usr/share/man/man1/sipgrep.1.gz"
+chmod 0644 "$STAGE/usr/share/man/man1/sipgrep.1.gz"
+install -D -m 0644 "$ROOT/completions/sipgrep.bash" "$STAGE/usr/share/bash-completion/completions/sipgrep"
+install -D -m 0644 "$ROOT/completions/sipgrep.fish" "$STAGE/usr/share/fish/vendor_completions.d/sipgrep.fish"
 
 # --- deb ---
 DEB=$WORK/deb
 cp -a "$STAGE" "$DEB"
+install -D -m 0644 "$ROOT/completions/_sipgrep" "$DEB/usr/share/zsh/vendor-completions/_sipgrep"
 mkdir -p "$DEB/DEBIAN"
 echo /etc/sipgreprc > "$DEB/DEBIAN/conffiles"
 {
@@ -69,6 +76,7 @@ echo "$DEBFILE"
 
 # --- rpm ---
 TOP=$WORK/rpmbuild
+install -D -m 0644 "$ROOT/completions/_sipgrep" "$STAGE/usr/share/zsh/site-functions/_sipgrep"
 mkdir -p "$TOP/SPECS"
 cat > "$TOP/SPECS/$NAME.spec" <<EOF
 Name:      $NAME
@@ -92,6 +100,11 @@ cp -a $STAGE/. %{buildroot}/
 %config(noreplace) %attr(0644,root,root) /etc/sipgreprc
 %doc /usr/share/doc/$NAME/README.md
 %doc /usr/share/doc/$NAME/NOTICE
+%doc /usr/share/doc/$NAME/MIGRATING.md
+%attr(0644,root,root) /usr/share/man/man1/sipgrep.1.gz
+%attr(0644,root,root) /usr/share/bash-completion/completions/sipgrep
+%attr(0644,root,root) /usr/share/fish/vendor_completions.d/sipgrep.fish
+%attr(0644,root,root) /usr/share/zsh/site-functions/_sipgrep
 %license /usr/share/doc/$NAME/copyright
 EOF
 rpmbuild -bb --quiet \
