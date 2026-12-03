@@ -1,0 +1,21 @@
+input: testdata/aaa.pcap
+filter: portrange 5060-5061
+match: .
+
+U 2005/07/04 09:32:52.844249 192.168.1.2:5060 -> 212.242.33.35:5060
+
+REGISTER sip:sip.cybercity.dk SIP/2.0
+V
+
+
+U 2005/07/04 09:32:52.981006 212.242.33.35:5060 -> 192.168.1.2:5060
+
+SIP/2.0 401 Unauthorized
+Call-ID: 57822
+
+
+U 2005/07/04 09:33:10.259876 192.168.1.2:5060 -> 212.242.33.35:5060
+
+REGISTER sip:sip.cybercity.dk SIP/2.0
+V
+
