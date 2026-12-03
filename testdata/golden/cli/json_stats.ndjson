@@ -1,0 +1,15 @@
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"100:INVITE","method":"100","cseq_method":"INVITE","request":false,"count":3}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"100:REGISTER","method":"100","cseq_method":"REGISTER","request":false,"count":4}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"183:INVITE","method":"183","cseq_method":"INVITE","request":false,"count":1}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"200:REGISTER","method":"200","cseq_method":"REGISTER","request":false,"count":3}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"401:REGISTER","method":"401","cseq_method":"REGISTER","request":false,"count":14}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"403:INVITE","method":"403","cseq_method":"INVITE","request":false,"count":2}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"403:REGISTER","method":"403","cseq_method":"REGISTER","request":false,"count":1}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"407:INVITE","method":"407","cseq_method":"INVITE","request":false,"count":3}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"408:CANCEL","method":"408","cseq_method":"CANCEL","request":false,"count":1}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"408:INVITE","method":"408","cseq_method":"INVITE","request":false,"count":1}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"480:INVITE","method":"480","cseq_method":"INVITE","request":false,"count":1}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"ACK:ACK","method":"ACK","cseq_method":"ACK","request":true,"count":7}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"CANCEL:CANCEL","method":"CANCEL","cseq_method":"CANCEL","request":true,"count":11}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"INVITE:INVITE","method":"INVITE","cseq_method":"INVITE","request":true,"count":11}
+{"type":"stats","start":1796299200,"stop":1796299200,"key":"REGISTER:REGISTER","method":"REGISTER","cseq_method":"REGISTER","request":true,"count":18}

@@ -39,6 +39,9 @@ import (
 )
 
 // shortOpts mirrors the getopt string of sipgrep 2.x.
+// timeNow is the wall clock; tests replace it.
+var timeNow = time.Now
+
 const shortOpts = "axNhCXViwmpevlDTRMGJgUs:n:c:q:H:d:A:I:O:S:F:P:f:t:j:K:Q:z:L:"
 
 // long-only option identifiers
@@ -155,6 +158,8 @@ func Run(args []string) int {
 				fmt.Fprintf(os.Stderr, "unknown output format %q: use text, ndjson or json\n", op.Arg)
 				return 1
 			}
+		case 'i':
+			o.ignoreCase = true
 		case 'x':
 			o.ignoreBad = true
 		case 'a':
@@ -399,7 +404,7 @@ func (o *options) run(tsDelta bool) int {
 		tsDelta:   tsDelta,
 		dialogs:   map[string]*dialog{},
 		statTable: map[string]*statRow{},
-		start:     time.Now(),
+		start:     timeNow(),
 		live:      live,
 	}
 	st.writeDeadline = st.start.Add(time.Duration(o.splitValue) * time.Second)

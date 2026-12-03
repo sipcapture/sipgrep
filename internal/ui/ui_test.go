@@ -176,6 +176,9 @@ func TestInterface(t *testing.T) {
 	u.key(tcell.KeyHome)
 	u.key(tcell.KeyEnter)
 	u.waitFor("INVITE sip:bob@10.0.0.2 SIP/2.0", "m=audio 4000 RTP/AVP 0 101")
+	u.key(tcell.KeyF1)
+	u.waitFor("Raw Messages Help", "Save these messages to a file")
+	u.key(tcell.KeyEscape)
 	u.key(tcell.KeyEscape)
 	u.waitFor("Call flow for")
 
@@ -186,6 +189,9 @@ func TestInterface(t *testing.T) {
 	u.key(tcell.KeyDown)
 	u.typeText(" ")
 	u.waitFor("SIP/2.0 200 OK", "INVITE sip:bob@10.0.0.2 SIP/2.0", "Calls Flow")
+	u.key(tcell.KeyF1)
+	u.waitFor("Message Diff Help")
+	u.key(tcell.KeyEscape)
 	u.key(tcell.KeyEscape)
 	u.key(tcell.KeyEscape)
 	u.waitFor("Dialogs: 1")
@@ -209,6 +215,9 @@ func TestInterface(t *testing.T) {
 	// media inspector
 	u.key(tcell.KeyF6)
 	u.waitFor("Media Inspector", "LIVE RTP STREAMS")
+	u.key(tcell.KeyF1)
+	u.waitFor("Media Inspector Help", "Sort by packet loss")
+	u.key(tcell.KeyEscape)
 	u.key(tcell.KeyF6)
 	u.waitFor("Dialogs: 1")
 
