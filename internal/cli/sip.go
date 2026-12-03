@@ -41,7 +41,9 @@ const (
 type sipInfo struct {
 	isRequest  bool
 	method     string
+	ruri       string // request URI (requests)
 	reply      int
+	reason     string // reason phrase (responses)
 	cseqNum    uint32
 	cseqMethod string
 	callID     string
@@ -61,14 +63,22 @@ func parseSIP(msg []byte) sipInfo {
 	}
 	first := strings.TrimRight(lines[0], "\r")
 	if strings.HasPrefix(first, "SIP/2.0") {
-		fields := strings.Fields(first)
+		fields := strings.SplitN(first, " ", 3)
 		if len(fields) >= 2 {
 			p.reply, _ = strconv.Atoi(fields[1])
+		}
+		if len(fields) == 3 {
+			p.reason = strings.TrimSpace(fields[2])
 		}
 	} else {
 		p.isRequest = true
 		if i := strings.IndexByte(first, ' '); i > 0 {
 			p.method = first[:i]
+			rest := strings.TrimSpace(first[i+1:])
+			if j := strings.LastIndexByte(rest, ' '); j > 0 {
+				rest = rest[:j]
+			}
+			p.ruri = rest
 		} else {
 			p.method = first
 		}
