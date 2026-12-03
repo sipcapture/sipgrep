@@ -107,4 +107,3 @@ var compareFilters = []string{
 	"net 10.0.0.0/8 and not net 10.0.1.0/24", "ip6 and udp port 5060", "src net 2001:db8::/32 or dst port 80",
 	"udp port 5060 and not src host 10.0.0.1 or tcp", "port 5060 and (ip[8] < 100 or ip6)",
 }
-

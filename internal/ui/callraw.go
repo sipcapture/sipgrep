@@ -192,8 +192,6 @@ func (u *callRawUI) handleKey(key int) int {
 
 func (u *callRawUI) handleMouse(key int) int { return keyNotHandled }
 
-func (u *callRawUI) help() {}
-
 // setGroup shows all messages of a group
 func (u *callRawUI) setGroup(group *sip.CallGroup) {
 	if group == nil {
