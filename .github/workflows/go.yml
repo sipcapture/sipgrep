@@ -1,5 +1,7 @@
 name: go
 
+# Pull requests run only the "test" job. The other platforms, the cross
+# builds and the static binaries run on pushes to 3.0 and on a release.
 on:
   push:
     branches: ["3.0"]
@@ -39,6 +41,7 @@ jobs:
   # capture with /dev/bpf on macOS (default) and with libpcap; the
   # loopback and "any" tests need root
   macos:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +58,7 @@ jobs:
 
   # every platform of "make cross" must build (without cgo)
   cross:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +76,7 @@ jobs:
   # free edition has no unattended installer and may not be redistributed),
   # so the live capture tests skip and the binary must say Npcap is missing.
   windows:
+    if: github.event_name != 'pull_request'
     needs: [cross]
     runs-on: windows-latest
     defaults:
@@ -111,6 +116,7 @@ jobs:
 
   # the static build with libpcap from source still works (not released)
   static-libpcap:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -125,6 +131,7 @@ jobs:
 
   # release binaries: the default build, static, no cgo
   static:
+    if: github.event_name != 'pull_request'
     strategy:
       matrix:
         include:
