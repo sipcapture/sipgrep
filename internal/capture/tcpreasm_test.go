@@ -53,12 +53,12 @@ func TestTCPReassemblyRetransAndOrder(t *testing.T) {
 	m := []byte(sipMsg("INVITE sip:b@10.0.0.2 SIP/2.0", "re@x", "1 INVITE", "Content-Type: application/sdp\r\n", body))
 	n := (len(m) + 999) / 1000
 	for name, order := range map[string][]int{
-		"in order":         nil,
-		"retransmission":   {0, 1, 1, 2, 3, 4},
-		"first twice":      {0, 0, 1, 2, 3, 4},
-		"swapped":          {0, 2, 1, 3, 4},
-		"retrans swapped":  {0, 2, 1, 2, 3, 4},
-		"late duplicate":   {0, 1, 2, 3, 2, 4},
+		"in order":        nil,
+		"retransmission":  {0, 1, 1, 2, 3, 4},
+		"first twice":     {0, 0, 1, 2, 3, 4},
+		"swapped":         {0, 2, 1, 3, 4},
+		"retrans swapped": {0, 2, 1, 2, 3, 4},
+		"late duplicate":  {0, 1, 2, 3, 2, 4},
 	} {
 		if order != nil && n != 5 {
 			t.Fatalf("message has %d segments", n)

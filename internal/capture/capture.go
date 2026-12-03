@@ -77,6 +77,19 @@ type packetReader interface {
 	ReadPacketData() ([]byte, gopacket.CaptureInfo, error)
 }
 
+// zeroCopyReader reads packets of a capture file without allocating each
+// one: the data is valid until the next read of the source, which is
+// enough since the parsing copies the frames it keeps (packet.AddFrame)
+type zeroCopyReader struct {
+	r interface {
+		ZeroCopyReadPacketData() ([]byte, gopacket.CaptureInfo, error)
+	}
+}
+
+func (z zeroCopyReader) ReadPacketData() ([]byte, gopacket.CaptureInfo, error) {
+	return z.r.ZeroCopyReadPacketData()
+}
+
 // bpfMatcher filters packets of offline sources
 type bpfMatcher interface {
 	Matches(ci gopacket.CaptureInfo, data []byte) bool
@@ -234,7 +247,7 @@ func Offline(infile string) error {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
 		}
-		s.reader = ng
+		s.reader = zeroCopyReader{ng}
 		s.ngReader = ng
 		s.link = int(ng.LinkType())
 	} else {
@@ -243,7 +256,7 @@ func Offline(infile string) error {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
 		}
-		s.reader = pr
+		s.reader = zeroCopyReader{pr}
 		s.link = int(pr.LinkType())
 	}
 	s.closer = closers
