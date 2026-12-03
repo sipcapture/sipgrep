@@ -26,7 +26,7 @@ import "runtime/debug"
 // Version information (Commit can be set with -ldflags "-X ...")
 var (
 	Package = "sipgrep"
-	Version = "3.0.1"
+	Version = "3.0.2"
 	Commit  = "unknown"
 )
 
