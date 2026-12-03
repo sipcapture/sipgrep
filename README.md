@@ -187,7 +187,22 @@ sipgrep -N -q -I in.pcap -T out.txt      # no interface, text dump
 sipgrep -N -q -I in.pcap -T out.txt --text-sort   # text dump in time order, all dialogs
 sipgrep -m                               # RTP media inspector (F6)
 sipgrep --no-rtp -d eth0                 # SIP only, don't parse RTP
+sipgrep -r --memory-limit 512M -d eth0   # long capture: keep stored calls under 512 MB
 ```
+
+On long captures the stored calls grow without end until `-l`/`capture.limit`
+(20000 dialogs by default) is reached, and 20000 dialogs with RTP can take
+gigabytes. `--memory-limit SIZE` (or `set capture.memlimit 512M` in the
+config file; K, M or G, default unit M) sets a memory budget instead: when
+the SIP messages and captured RTP packets kept in memory pass it, sipgrep
+removes the oldest finished calls (and dialogs that are not calls) first,
+then the oldest active calls, until usage is back under 90% of the budget.
+Locked calls are never removed. The size is an estimate of what the stored
+calls hold (packets, messages, SDP media and RTP streams, checked against the
+Go heap in the tests), not the whole process: the garbage collector is also
+told to keep the heap near the budget, and the program itself needs a few
+tens of MB more. Example: 20000 calls from a file take 278 MB RSS without a
+budget, 117 MB with `--memory-limit 64M`. Both limits can be used together.
 
 `sipgrep -h` lists all options. They are the same as sngrep's.
 
