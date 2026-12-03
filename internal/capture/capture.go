@@ -56,6 +56,8 @@ const (
 	MaxCaptureLen   = MaximumSnaplen
 	MaximumSnaplen  = 262144
 	maxPendingReasm = 1024
+	// maxFragments of an IP packet (64 KB in fragments of at least 8 bytes)
+	maxFragments = 8192
 )
 
 // Storage modes
@@ -75,6 +77,19 @@ type packetReader interface {
 	ReadPacketData() ([]byte, gopacket.CaptureInfo, error)
 }
 
+// zeroCopyReader reads packets of a capture file without allocating each
+// one: the data is valid until the next read of the source, which is
+// enough since the parsing copies the frames it keeps (packet.AddFrame)
+type zeroCopyReader struct {
+	r interface {
+		ZeroCopyReadPacketData() ([]byte, gopacket.CaptureInfo, error)
+	}
+}
+
+func (z zeroCopyReader) ReadPacketData() ([]byte, gopacket.CaptureInfo, error) {
+	return z.r.ZeroCopyReadPacketData()
+}
+
 // bpfMatcher filters packets of offline sources
 type bpfMatcher interface {
 	Matches(ci gopacket.CaptureInfo, data []byte) bool
@@ -82,24 +97,26 @@ type bpfMatcher interface {
 
 // Source is a capture source (device, file or HEP socket)
 type Source struct {
-	running   atomic.Bool
-	isPcap    bool
-	link      int
-	linkHL    int
-	infile    string
-	device    string
-	reader    packetReader
-	ngReader  *pcapgo.NgReader
-	live      liveHandle
-	bpf       bpfMatcher
-	closer    io.Closer
-	run       func(s *Source)
-	ipReasm   []*packet.Packet
-	tcpReasm  []*packet.Packet
-	sctpReasm []*sctpPending
-	rtpTCP    []*rtpTCPFlow
-	lastErr   string
-	done      chan struct{}
+	running  atomic.Bool
+	isPcap   bool
+	link     int
+	linkHL   int
+	infile   string
+	device   string
+	reader   packetReader
+	ngReader *pcapgo.NgReader
+	live     liveHandle
+	bpf      bpfMatcher
+	closer   io.Closer
+	run      func(s *Source)
+	ipReasm  []*packet.Packet
+	tcpReasm []*packet.Packet
+	// tcpHeldSegs are segments received after a gap of their flow
+	tcpHeldSegs []*tcpHeld
+	sctpReasm   []*sctpPending
+	rtpTCP      []*rtpTCPFlow
+	lastErr     string
+	done        chan struct{}
 }
 
 type config struct {
@@ -245,7 +262,7 @@ func Offline(infile string) error {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
 		}
-		s.reader = ng
+		s.reader = zeroCopyReader{ng}
 		s.ngReader = ng
 		s.link = int(ng.LinkType())
 	} else {
@@ -254,7 +271,7 @@ func Offline(infile string) error {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
 		}
-		s.reader = pr
+		s.reader = zeroCopyReader{pr}
 		s.link = int(pr.LinkType())
 	}
 	s.closer = closers
@@ -761,6 +778,17 @@ func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) 
 	if ipVer == 6 && ip6Frag6 && !ip6More {
 		pkt.IPExpLen = uint32(ipFragOff + ipLen - ipHL - 8)
 	}
+	if pkt.IPCapLen > 0xffff || len(pkt.Frames) > maxFragments {
+		// more data than an IP packet can hold (duplicated or forged
+		// fragments): the entry would never complete and keep growing
+		for i, p := range s.ipReasm {
+			if p == pkt {
+				s.ipReasm = append(s.ipReasm[:i], s.ipReasm[i+1:]...)
+				break
+			}
+		}
+		return nil, nil
+	}
 	if pkt.IPCapLen != pkt.IPExpLen {
 		return nil, nil
 	}
@@ -821,6 +849,157 @@ func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) 
 	return pkt, buf
 }
 
+// tcpHeld is a TCP segment received ahead of a gap in its flow, waiting
+// for the missing data
+type tcpHeld struct {
+	src, dst packet.Address
+	seq      uint32
+	data     []byte
+}
+
+const (
+	// maxHeldPerFlow segments wait for a gap of a flow: then the data is
+	// taken as lost and the gap skipped
+	maxHeldPerFlow = 4
+	// maxHeld segments wait for all the flows
+	maxHeld = 64
+)
+
+// Results of tcpAppend
+const (
+	tcpUnchanged = iota // nothing to check: retransmission or held segment
+	tcpChanged          // new data in the buffer
+	tcpRestarted        // the buffer was given up: return it as it is
+)
+
+// tcpAppend adds a segment to the reassembly buffer of its flow, in
+// sequence order: retransmitted data is dropped and a segment after a gap
+// is held until the gap is filled.
+func (s *Source) tcpAppend(r, pkt *packet.Packet, seq uint32, data []byte) int {
+	next := r.TCPSeq + uint32(len(r.Payload))
+	switch d := int32(seq - next); {
+	case d == 0:
+	case d > 0:
+		return s.tcpHold(r, pkt, seq, data)
+	case seq+uint32(len(data)) == r.TCPSeq:
+		// the segment before the first one received
+		r.Payload = append(append(make([]byte, 0, len(data)+len(r.Payload)), data...), r.Payload...)
+		r.TCPSeq = seq
+		return tcpChanged
+	default:
+		// retransmitted data, maybe with new data at its end
+		if -d >= int32(len(data)) {
+			return tcpUnchanged
+		}
+		data = data[-d:]
+	}
+	r.Payload = append(r.Payload, data...)
+	s.tcpDrain(r)
+	return tcpChanged
+}
+
+// tcpHold keeps a segment received after a gap of the flow. When too many
+// segments wait, the missing data is taken as lost: if a held segment
+// starts a SIP message, the buffer is given up as it is and the flow
+// restarts at that message, else the gap is skipped.
+func (s *Source) tcpHold(r, pkt *packet.Packet, seq uint32, data []byte) int {
+	n := 0
+	for _, h := range s.tcpHeldSegs {
+		if h.src.Equals(r.Src) && h.dst.Equals(r.Dst) {
+			if h.seq == seq && len(h.data) >= len(data) {
+				return tcpUnchanged // retransmission of a held segment
+			}
+			n++
+		}
+	}
+	if len(s.tcpHeldSegs) >= maxHeld {
+		s.tcpHeldSegs[0] = nil
+		s.tcpHeldSegs = s.tcpHeldSegs[1:]
+	}
+	s.tcpHeldSegs = append(s.tcpHeldSegs, &tcpHeld{src: r.Src, dst: r.Dst, seq: seq, data: append([]byte(nil), data...)})
+	if n+1 <= maxHeldPerFlow {
+		return tcpUnchanged
+	}
+	start := -1
+	for i, h := range s.tcpHeldSegs {
+		if h.src.Equals(r.Src) && h.dst.Equals(r.Dst) && sip.StartsMessage(h.data) &&
+			(start < 0 || int32(h.seq-s.tcpHeldSegs[start].seq) < 0) {
+			start = i
+		}
+	}
+	if start < 0 {
+		first := s.tcpHeldFirst(r.Src, r.Dst)
+		h := s.tcpHeldSegs[first]
+		s.tcpHeldSegs = append(s.tcpHeldSegs[:first], s.tcpHeldSegs[first+1:]...)
+		// TCPSeq + len(Payload) stays the sequence number of the next byte
+		r.TCPSeq += h.seq - (r.TCPSeq + uint32(len(r.Payload)))
+		r.Payload = append(r.Payload, h.data...)
+		s.tcpDrain(r)
+		return tcpChanged
+	}
+	h := s.tcpHeldSegs[start]
+	// held segments before the restart belong to the message given up
+	kept := s.tcpHeldSegs[:0]
+	for _, o := range s.tcpHeldSegs {
+		if o == h || !(o.src.Equals(r.Src) && o.dst.Equals(r.Dst) && int32(o.seq-h.seq) < 0) {
+			kept = append(kept, o)
+		}
+	}
+	clear(s.tcpHeldSegs[len(kept):])
+	s.tcpHeldSegs = kept
+	restart := pkt.ShareFrames()
+	restart.Type = r.Type
+	restart.TCPSeq = h.seq
+	restart.Payload = nil
+	for i, p := range s.tcpReasm {
+		if p == r {
+			s.tcpReasm[i] = restart
+		}
+	}
+	s.tcpDrain(restart)
+	return tcpRestarted
+}
+
+// tcpHeldFirst returns the index of the first held segment of the flow
+func (s *Source) tcpHeldFirst(src, dst packet.Address) int {
+	first := -1
+	for i, h := range s.tcpHeldSegs {
+		if h.src.Equals(src) && h.dst.Equals(dst) &&
+			(first < 0 || int32(h.seq-s.tcpHeldSegs[first].seq) < 0) {
+			first = i
+		}
+	}
+	return first
+}
+
+// tcpDrain appends to the reassembly buffer the held segments of the flow
+// that follow its data, and drops those it already has
+func (s *Source) tcpDrain(r *packet.Packet) {
+	if len(s.tcpHeldSegs) == 0 {
+		return
+	}
+	for {
+		next := r.TCPSeq + uint32(len(r.Payload))
+		found := false
+		for i := 0; i < len(s.tcpHeldSegs); i++ {
+			h := s.tcpHeldSegs[i]
+			if !h.src.Equals(r.Src) || !h.dst.Equals(r.Dst) || int32(h.seq-next) > 0 {
+				continue
+			}
+			s.tcpHeldSegs = append(s.tcpHeldSegs[:i], s.tcpHeldSegs[i+1:]...)
+			i--
+			if skip := int32(next - h.seq); skip < int32(len(h.data)) {
+				r.Payload = append(r.Payload, h.data[skip:]...)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return
+		}
+	}
+}
+
 // reasmTCP reassembles SIP messages split in several TCP segments
 func (s *Source) reasmTCP(pkt *packet.Packet, seq uint32, flags uint8, sizePayload int) *packet.Packet {
 	if sizePayload <= 0 {
@@ -828,10 +1007,9 @@ func (s *Source) reasmTCP(pkt *packet.Packet, seq uint32, flags uint8, sizePaylo
 	}
 	payload := pkt.Payload
 	var r *packet.Packet
-	idx := -1
-	for i, p := range s.tcpReasm {
+	for _, p := range s.tcpReasm {
 		if p.Src.Equals(pkt.Src) && p.Dst.Equals(pkt.Dst) {
-			r, idx = p, i
+			r = p
 			break
 		}
 	}
@@ -844,52 +1022,35 @@ func (s *Source) reasmTCP(pkt *packet.Packet, seq uint32, flags uint8, sizePaylo
 		}
 	}
 	if r != nil {
-		for _, f := range pkt.Frames {
-			r.AddFrame(f.Header, f.Data)
-		}
-		_ = idx
-	} else {
-		r = pkt
-		if len(s.tcpReasm) >= maxPendingReasm {
-			s.tcpReasm = s.tcpReasm[1:]
-		}
-		s.tcpReasm = append(s.tcpReasm, r)
-	}
-	if r.TCPSeq == 0 {
-		r.TCPSeq = seq
-	}
-	if len(r.Frames) == 1 {
-		r.SetPayload(payload)
-	} else {
 		if len(r.Payload)+len(payload) > MaxCaptureLen {
 			remove()
 			return nil
 		}
-		var np []byte
-		if r.TCPSeq < seq {
-			r.TCPSeq = seq
-			np = append(append(np, r.Payload...), payload...)
-		} else {
-			np = append(append(np, payload...), r.Payload...)
+		for _, f := range pkt.Frames {
+			r.AddFrame(f.Header, f.Data)
 		}
-		r.Payload = np
+		switch s.tcpAppend(r, pkt, seq, payload) {
+		case tcpUnchanged:
+			return nil
+		case tcpRestarted:
+			return r
+		}
+	} else {
+		r = pkt
+		r.TCPSeq = seq
+		if len(s.tcpReasm) >= maxPendingReasm {
+			s.tcpReasm[0] = nil
+			s.tcpReasm = s.tcpReasm[1:]
+		}
+		s.tcpReasm = append(s.tcpReasm, r)
+		s.tcpDrain(r)
 	}
 	if len(r.Payload) > MaxCaptureLen {
 		remove()
 		return nil
 	}
-	full := append([]byte(nil), r.Payload...)
-	switch sip.ValidatePacket(r) {
-	case sip.ValidateCompleteSIP:
-		remove()
-		return r
-	case sip.ValidateMultipleSIP:
-		remove()
-		cont := r.Clone()
-		if diff := len(full) - len(r.Payload); diff > 0 && diff < MaxCaptureLen {
-			cont.SetPayload(full[len(r.Payload):])
-			s.tcpReasm = append(s.tcpReasm, cont)
-		}
+	switch s.tcpValidate(r) {
+	case sip.ValidateCompleteSIP, sip.ValidateMultipleSIP:
 		return r
 	case sip.ValidateNotSIP:
 		if flags&0x08 != 0 { // PSH
@@ -900,40 +1061,48 @@ func (s *Source) reasmTCP(pkt *packet.Packet, seq uint32, flags uint8, sizePaylo
 	return nil
 }
 
+// tcpValidate checks if the reassembly buffer r holds a complete SIP
+// message. When it does, r is removed from the buffers and truncated to
+// the message, and the data that follows it waits in a new buffer.
+func (s *Source) tcpValidate(r *packet.Packet) int {
+	full := r.Payload
+	res := sip.ValidatePacket(r)
+	if res != sip.ValidateCompleteSIP && res != sip.ValidateMultipleSIP {
+		return res
+	}
+	i := 0
+	for i < len(s.tcpReasm) && s.tcpReasm[i] != r {
+		i++
+	}
+	if res == sip.ValidateMultipleSIP && len(r.Payload) < len(full) {
+		// a new buffer for the rest, in place of r
+		cont := r.Clone()
+		cont.SetPayload(full[len(r.Payload):])
+		cont.TCPSeq = r.TCPSeq + uint32(len(r.Payload))
+		if i < len(s.tcpReasm) {
+			s.tcpReasm[i] = cont
+			return res
+		}
+		s.tcpReasm = append(s.tcpReasm, cont)
+		return res
+	}
+	if i < len(s.tcpReasm) {
+		s.tcpReasm = append(s.tcpReasm[:i], s.tcpReasm[i+1:]...)
+	}
+	return res
+}
+
 // takeReady returns a complete SIP message pending in the TCP reassembly
 // buffer of a flow, or nil
 func (s *Source) takeReady(src, dst packet.Address) *packet.Packet {
-	var r *packet.Packet
-	for _, p := range s.tcpReasm {
-		if p.Src.Equals(src) && p.Dst.Equals(dst) {
-			r = p
-			break
-		}
-	}
-	if r == nil {
-		return nil
-	}
-	remove := func() {
-		for i, p := range s.tcpReasm {
-			if p == r {
-				s.tcpReasm = append(s.tcpReasm[:i], s.tcpReasm[i+1:]...)
-				return
+	for _, r := range s.tcpReasm {
+		if r.Src.Equals(src) && r.Dst.Equals(dst) {
+			switch s.tcpValidate(r) {
+			case sip.ValidateCompleteSIP, sip.ValidateMultipleSIP:
+				return r
 			}
+			return nil
 		}
-	}
-	full := append([]byte(nil), r.Payload...)
-	switch sip.ValidatePacket(r) {
-	case sip.ValidateCompleteSIP:
-		remove()
-		return r
-	case sip.ValidateMultipleSIP:
-		remove()
-		cont := r.Clone()
-		if diff := len(full) - len(r.Payload); diff > 0 && diff < MaxCaptureLen {
-			cont.SetPayload(full[len(r.Payload):])
-			s.tcpReasm = append(s.tcpReasm, cont)
-		}
-		return r
 	}
 	return nil
 }
