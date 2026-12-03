@@ -22,13 +22,14 @@ package capture
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sipcapture/sipgrep/internal/packet"
@@ -73,8 +74,12 @@ var eep struct {
 	password string
 	captID   int
 	tcp      bool
-	conn     net.Conn
-	sendLock sync.Mutex
+	sending  atomic.Bool
+	// conn is nil while a lost TCP connection is dialed again
+	conn      net.Conn
+	sendLock  sync.Mutex
+	redialing bool
+	closed    bool
 	// server
 	srvVersion  int
 	srvHost     string
@@ -105,7 +110,10 @@ func EEPInit() error {
 		if err != nil {
 			return fmt.Errorf("Sender socket connection failed: %v", err)
 		}
-		eep.conn = conn
+		eep.sendLock.Lock()
+		eep.conn, eep.closed = conn, false
+		eep.sending.Store(true)
+		eep.sendLock.Unlock()
 	}
 	if setting.Enabled(setting.EEPListen) {
 		eep.srvVersion = setting.IntValue(setting.EEPListenVer)
@@ -137,10 +145,14 @@ func EEPInit() error {
 }
 
 func eepDeinit() {
+	eep.sendLock.Lock()
 	if eep.conn != nil {
 		eep.conn.Close()
 		eep.conn = nil
 	}
+	eep.closed = true
+	eep.sending.Store(false)
+	eep.sendLock.Unlock()
 	if eep.udpConn != nil {
 		eep.udpConn.Close()
 	}
@@ -151,7 +163,7 @@ func eepDeinit() {
 
 // EEPSendPort returns the HEP send port ("" when disabled)
 func EEPSendPort() string {
-	if eep.conn == nil {
+	if !eep.sending.Load() {
 		return ""
 	}
 	return eep.port
@@ -227,33 +239,33 @@ func eepTCPLoop() {
 }
 
 func eepTCPClient(c net.Conn) {
-	buf := make([]byte, 0, MaxCaptureLen)
-	tmp := make([]byte, MaxCaptureLen)
+	// A HEP packet is at most 64 KB (16 bits length)
+	buf := make([]byte, 2*0x10000)
+	n := 0
 	for {
-		n, err := c.Read(tmp[:MaxCaptureLen-len(buf)])
-		if n > 0 {
-			buf = append(buf, tmp[:n]...)
-		}
-		for len(buf) >= hepCtrlLen {
-			if string(buf[:4]) != "HEP3" {
+		r, err := c.Read(buf[n:])
+		n += r
+		// parse the complete packets, then move the rest to the start
+		pos := 0
+		for n-pos >= hepCtrlLen {
+			p := buf[pos:n]
+			if string(p[:4]) != "HEP3" {
 				return
 			}
-			l := int(binary.BigEndian.Uint16(buf[4:]))
-			if l < hepCtrlLen || l >= MaxCaptureLen {
+			l := int(binary.BigEndian.Uint16(p[4:]))
+			if l < hepCtrlLen {
 				return
 			}
-			if len(buf) < l {
+			if len(p) < l {
 				break
 			}
-			if pkt := eepReceiveV3(buf[:l]); pkt != nil {
+			if pkt := eepReceiveV3(p[:l]); pkt != nil {
 				eepParsePacket(pkt)
 			}
-			buf = append(buf[:0], buf[l:]...)
+			pos += l
 		}
+		n = copy(buf, buf[pos:n])
 		if err != nil {
-			if err != io.EOF {
-				return
-			}
 			return
 		}
 	}
@@ -455,7 +467,7 @@ func eepReceiveV3(b []byte) *packet.Packet {
 		}
 		pos += clen
 	}
-	if eep.srvPassword != "" && password != eep.srvPassword {
+	if eep.srvPassword != "" && subtle.ConstantTimeCompare([]byte(password), []byte(eep.srvPassword)) != 1 {
 		return nil
 	}
 	if !hasPayload {
@@ -485,16 +497,72 @@ func setHEPPayload(pkt *packet.Packet, hdr packet.CaptureInfo, frame, payload []
 	pkt.SetPayload(payload)
 }
 
+const (
+	// eepWriteTimeout bounds the send of a HEP packet over TCP: the
+	// capture waits for it
+	eepWriteTimeout = 2 * time.Second
+)
+
+// eepRedialDelay is the time between attempts to connect again to the HEP
+// server after the TCP connection is lost
+var eepRedialDelay = 5 * time.Second
+
 func eepSendBytes(b []byte) error {
-	if eep.tcp {
-		eep.sendLock.Lock()
-		defer eep.sendLock.Unlock()
-	}
-	if eep.conn == nil {
+	eep.sendLock.Lock()
+	defer eep.sendLock.Unlock()
+	c := eep.conn
+	if c == nil {
 		return errors.New("not connected")
 	}
-	_, err := eep.conn.Write(b)
+	if eep.tcp {
+		_ = c.SetWriteDeadline(time.Now().Add(eepWriteTimeout))
+	}
+	_, err := c.Write(b)
+	if err != nil && eep.tcp {
+		// The stream may hold part of the packet: start a new connection
+		c.Close()
+		eep.conn = nil
+		eepRedial()
+	}
 	return err
+}
+
+// eepRedial connects again to the HEP server in the background. Packets
+// are not sent meanwhile. Called with sendLock held.
+func eepRedial() {
+	if eep.redialing || eep.closed {
+		return
+	}
+	eep.redialing = true
+	addr := net.JoinHostPort(eep.host, eep.port)
+	go func() {
+		for {
+			time.Sleep(eepRedialDelay)
+			eep.sendLock.Lock()
+			closed := eep.closed
+			eep.sendLock.Unlock()
+			var c net.Conn
+			var err error
+			if !closed {
+				c, err = net.DialTimeout("tcp", addr, eepRedialDelay)
+			}
+			eep.sendLock.Lock()
+			switch {
+			case eep.closed:
+				if c != nil {
+					c.Close()
+				}
+			case err != nil:
+				eep.sendLock.Unlock()
+				continue
+			default:
+				eep.conn = c
+			}
+			eep.redialing = false
+			eep.sendLock.Unlock()
+			return
+		}
+	}()
 }
 
 func ipBytes(ip string, v6 bool) []byte {
@@ -512,7 +580,7 @@ func ipBytes(ip string, v6 bool) []byte {
 }
 
 func eepSend(pkt *packet.Packet) {
-	if pkt.Type == packet.RTP || eep.conn == nil {
+	if pkt.Type == packet.RTP || !eep.sending.Load() {
 		return
 	}
 	switch eep.version {
