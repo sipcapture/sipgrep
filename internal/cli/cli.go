@@ -81,6 +81,8 @@ type options struct {
 	toFilter      string
 	contactFilter string
 
+	killUA string // -J/-j: reply with the stop packet to a scanner with this UA
+
 	statsDuration int
 
 	stopType   int
@@ -143,8 +145,14 @@ func Run(args []string) int {
 				fmt.Println("bad format, should be 'duration:NUM' or 'filesize:NUM'")
 				return 1
 			}
-		case 'J', 'j', 'K':
-			fmt.Fprintln(os.Stderr, "the friendly-scanner kill option is not available in this build")
+		case 'J':
+			o.killUA = DefaultFriendlyScannerUAC
+		case 'j':
+			o.killUA = op.Arg
+		case 'K':
+			// Mass-send to an arbitrary IP/port range is a proactive sender,
+			// not a reactive defence, so it is not available in this build.
+			fmt.Fprintln(os.Stderr, "-K (mass friendly-scanner stop to an arbitrary target) is not available in this build; use -J/-j to answer scanners that probe this host")
 		case 'g':
 			o.cleanup = false
 		case 'G':
@@ -397,7 +405,7 @@ loop:
 }
 
 func usage() {
-	fmt.Print(`usage: sipgrep cli <-ahNViwgGpevxlDTRMmqC> <-IO pcap_dump> <-n num> <-d dev> <-A num>
+	fmt.Print(`usage: sipgrep cli <-ahNViwgGJjpevxlDTRMmqC> <-IO pcap_dump> <-n num> <-d dev> <-A num>
              <-s snaplen> <-S limitlen> <-c contact user> <-f from user>
              <-t to user> <-H capture url> <-q autostop cond.> <-Q split cond.>
              <-P portrange> <-F file> <-z duration> <match expression> <bpf filter>
@@ -430,6 +438,8 @@ func usage() {
    -N  is show sub protocol number
    -g  is disable clean up dialogs during trace
    -G  is print dialog report during clean up (no per-packet dump)
+   -J  is reply with the SipVicious stop packet to scanners that probe this host
+   -j  is like -J but match this User-Agent instead of "friendly-scanner"
    -q  is auto stop condition: duration:NUM | filesize:NUM
    -Q  is pcap_dump split condition: duration:NUM | filesize:NUM
    -a  is disable packet re-assemblation (always on in 3.0)
