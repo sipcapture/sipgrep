@@ -64,6 +64,12 @@
 ## Number of rotated dump files kept (0 = all)
 # set capture.outfiles 10
 
+## Memory budget for the stored calls (K, M or G, default unit M). When the
+## SIP and RTP packets kept in memory pass it, the oldest finished calls are
+## removed first, then the oldest active ones (locked calls are kept).
+## Works together with capture.limit. Empty = no memory limit.
+# set capture.memlimit 512M
+
 ## Set size of pcap capture buffer in MB (default: 2)
 # set capture.buffer 2
 
