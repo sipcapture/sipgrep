@@ -106,7 +106,7 @@ func (st *state) handle(pkt *packet.Packet) {
 	if len(payload) == 0 || !isAlpha(payload[0]) {
 		return
 	}
-	now := time.Now()
+	now := timeNow()
 
 	// Auto-stop conditions (-q).
 	if st.autoStop(now) {
@@ -344,7 +344,7 @@ func (st *state) updateDialog(d *dialog, p sipInfo, ts time.Time) {
 
 func (st *state) maybeScheduleRemove(d *dialog) {
 	if d.term != termNone && d.removeAt == 0 {
-		d.removeAt = time.Now().Unix() + 5
+		d.removeAt = timeNow().Unix() + 5
 	} else if d.term == termNone {
 		d.removeAt = 0
 	}
@@ -368,7 +368,7 @@ func (st *state) finish() {
 		st.dumper.Close()
 	}
 	if st.o.stats {
-		st.dumpStats(st.lastStatsUnix(), time.Now().Unix())
+		st.dumpStats(st.lastStatsUnix(), timeNow().Unix())
 	} else if st.o.report {
 		for _, d := range st.sortedDialogs() {
 			st.printReport(d)
@@ -416,7 +416,7 @@ func (st *state) rotateDump() {
 	if st.o.splitType == condNone || st.dumper == nil {
 		return
 	}
-	now := time.Now()
+	now := timeNow()
 	split := false
 	switch st.o.splitType {
 	case condDuration:
