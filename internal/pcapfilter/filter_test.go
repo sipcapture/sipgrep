@@ -60,8 +60,8 @@ func sipPacket(t *testing.T, six bool, frag bool) []byte {
 func TestMatch(t *testing.T) {
 	v4, v6, frag := sipPacket(t, false, false), sipPacket(t, true, false), sipPacket(t, false, true)
 	for _, c := range []struct {
-		expr           string
-		v4, v6, frag   bool
+		expr         string
+		v4, v6, frag bool
 	}{
 		{"", true, true, true},
 		{"port 5060", true, true, false},
