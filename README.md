@@ -206,8 +206,23 @@ sipgrep -N -q -I in.pcap -T out.txt      # no interface, text dump
 sipgrep -N -q -I in.pcap -T out.txt --text-sort   # text dump in time order, all dialogs
 sipgrep -m                               # RTP media inspector (F6)
 sipgrep --no-rtp -d eth0                 # SIP only, don't parse RTP
+sipgrep -r --memory-limit 512M -d eth0   # long capture: keep stored calls under 512 MB
 sipgrep -N -q -L udp:0.0.0.0:9060 --metrics 9100   # headless HEP collector with Prometheus metrics
 ```
+
+On long captures the stored calls grow without end until `-l`/`capture.limit`
+(20000 dialogs by default) is reached, and 20000 dialogs with RTP can take
+gigabytes. `--memory-limit SIZE` (or `set capture.memlimit 512M` in the
+config file; K, M or G, default unit M) sets a memory budget instead: when
+the SIP messages and captured RTP packets kept in memory pass it, sipgrep
+removes the oldest finished calls (and dialogs that are not calls) first,
+then the oldest active calls, until usage is back under 90% of the budget.
+Locked calls are never removed. The size is an estimate of what the stored
+calls hold (packets, messages, SDP media and RTP streams, checked against the
+Go heap in the tests), not the whole process: the garbage collector is also
+told to keep the heap near the budget, and the program itself needs a few
+tens of MB more. Example: 20000 calls from a file take 278 MB RSS without a
+budget, 117 MB with `--memory-limit 64M`. Both limits can be used together.
 
 `sipgrep -h` lists all options. They are the same as sngrep's.
 
@@ -228,7 +243,39 @@ sipgrep cli -I capture.pcap -G           # print a dialog CDR report
 sipgrep cli -I capture.pcap -z 60        # method/response statistics (CSV)
 sipgrep cli -d eth0 -O out.pcap INVITE   # save matched packets to a pcap
 sipgrep cli -d eth0 -H udp:10.0.0.1:9060 # duplicate captured SIP as HEP
+sipgrep cli --json -d eth0 | jq .       # one JSON object per message (NDJSON)
 ```
+
+#### JSON / NDJSON output
+
+`--output ndjson` (or the short `--json`) writes one JSON object per line
+instead of the coloured text, so the output streams straight into `jq`, ELK,
+Loki or anything else that reads JSON lines. `--output json` writes the same
+objects as one JSON array; `--output text` is the default. In JSON mode the
+informational lines (`input:`, `filter:`, `match:`) go to stderr, so stdout is
+always valid JSON.
+
+```
+sipgrep cli --json -d eth0 INVITE | jq -r '[.ts, .src_ip, .method // .status, .call_id] | @tsv'
+sipgrep cli --json -I capture.pcap -G | jq 'select(.connected) | .duration_sec'
+sipgrep cli --output json -I capture.pcap > messages.json
+```
+
+Each record has a `type`:
+
+- `message`, one per printed SIP message: `ts` (RFC 3339, UTC, microseconds),
+  `ts_us`, `transport`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, `request`,
+  `method` and `ruri` or `status` and `reason`, `call_id`, `cseq`,
+  `cseq_method`, `from`, `from_user`, `from_tag`, `to`, `to_user`, `to_tag`,
+  `user_agent`, `size` and the raw `payload`. Trailing packets printed by `-A`
+  carry `"context": true`.
+- `dialog`, one per dialog with `-G`: `call_id`, `kind` (Call, Registration,
+  ...), `from`/`to` and their users, `user_agent`, `init_ts`, `ring_ts`,
+  `answer_ts`, `end_ts`, `last_ts`, `pdd_sec`, `wta_sec`, `duration_sec`,
+  `sdt_sec`, `connected`, `registered`, `terminated`, `reason` and `status`.
+  For a dialog still open, durations run to its last message.
+- `stats`, one per counter row with `-z`: `start`, `stop`, `key`, `method`,
+  `cseq_method`, `request`, `count`.
 
 `sipgrep cli -h` lists the grep-mode options. Coming from sngrep or
 sipgrep 2.x? [MIGRATING.md](MIGRATING.md) lists what to change (very
@@ -263,7 +310,9 @@ sipgrep -N -q -d eth0 --metrics 127.0.0.1:9100 port 5060 # live capture
 | `sipgrep_sip_retransmissions_total` | counter | | Retransmissions in stored dialogs |
 | `sipgrep_dialogs_created_total` | counter | | Dialogs stored (after the match expression and `-c`) |
 | `sipgrep_dialogs_rotated_total` | counter | | Dialogs dropped to make room when the limit (`-l`) is reached |
+| `sipgrep_dialogs_evicted_total` | counter | | Dialogs dropped to stay under `--memory-limit` |
 | `sipgrep_dialogs` | gauge | | Dialogs stored now |
+| `sipgrep_stored_bytes` | gauge | | Estimated memory held by the stored calls (what `--memory-limit` bounds) |
 | `sipgrep_calls` | gauge | `state` | Stored INVITE dialogs by state: `call_setup`, `in_call` (the active calls), `cancelled`, `rejected`, `diverted`, `busy`, `completed` |
 | `sipgrep_rtp_packets_total` | counter | | RTP/RTCP packets matched to a stream from SDP |
 | `sipgrep_rtp_streams` | gauge | | RTP/RTCP streams of the stored dialogs |

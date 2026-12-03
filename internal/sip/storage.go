@@ -95,9 +95,14 @@ type CallList struct {
 	lastExpire int64
 	// activeSeq numbers the calls added to the active list and byDst
 	// indexes their streams by destination (see streamindex.go)
-	activeSeq    uint64
-	byDst        map[packet.Address][]dstRef
-	limit        int
+	activeSeq uint64
+	byDst     map[packet.Address][]dstRef
+	limit     int
+	// mem is the estimated memory of the stored calls, memLimit its
+	// limit (0 = none) and memEvicted the calls removed by it
+	mem          int64
+	memLimit     int64
+	memEvicted   int
 	onlyCalls    bool
 	ignoreIncomp bool
 
@@ -403,6 +408,7 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 		}
 		call = NewCall(callid, xcallid)
 		call.XCallIDs = xcallids
+		call.addMem(callMemSize(payload))
 		l.callids[callid] = call
 		l.lastIndex++
 		call.Index = l.lastIndex
@@ -436,9 +442,11 @@ func (l *CallList) checkPacket(pkt *packet.Packet) *Msg {
 	l.activeExpire(msg.Time())
 	if newcall {
 		l.insertSorted(call)
+		l.own(call)
 		l.countUnrotated++
 		metrics.DialogsCreated.Inc()
 	}
+	l.enforceMemLimit(call)
 	l.changed = true
 	return msg
 }
@@ -777,8 +785,10 @@ func FindByCallID(callid string) *Call { return calls.callids[callid] }
 
 // Clear removes all calls
 func Clear() {
+	old := calls.list
 	calls.callids = map[string]*Call{}
 	calls.list = nil
+	calls.recountMem(old)
 	calls.resetActive(nil)
 }
 
@@ -797,7 +807,9 @@ func ClearSoft() {
 			active = append(active, c)
 		}
 	}
+	old := calls.list
 	calls.list = list
+	calls.recountMem(old)
 	calls.resetActive(active)
 }
 
@@ -811,6 +823,7 @@ func (l *CallList) rotate() {
 		}
 		delete(l.callids, call.CallID)
 		l.removeActive(call)
+		l.disown(call)
 		metrics.DialogsRotated.Inc()
 		l.list = append(l.list[:i], l.list[i+1:]...)
 		l.list[len(l.list):cap(l.list)][0] = nil

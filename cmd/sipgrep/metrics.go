@@ -45,6 +45,7 @@ var callStates = []struct {
 // RTP streams, under the packet lock
 type storageSnapshot struct {
 	dialogs, streams, activeStreams int
+	memory                          int64
 	states                          map[int]int
 }
 
@@ -54,6 +55,7 @@ func snapshotStorage() storageSnapshot {
 	defer packet.Unlock()
 	calls := sip.Calls()
 	s.dialogs = len(calls)
+	s.memory = sip.MemUsage()
 	for _, c := range calls {
 		if c.State != 0 {
 			s.states[c.State]++
@@ -109,6 +111,9 @@ func startMetrics(arg string) (*metrics.Server, error) {
 				}
 				return out
 			}, "state")
+		r.GaugeFunc("sipgrep_stored_bytes",
+			"Estimated memory held by the stored calls (what --memory-limit bounds).",
+			func() []metrics.Sample { return []metrics.Sample{{Value: float64(cached().memory)}} })
 		r.GaugeFunc("sipgrep_rtp_streams",
 			"RTP/RTCP streams of the stored dialogs.",
 			func() []metrics.Sample { return []metrics.Sample{{Value: float64(cached().streams)}} })

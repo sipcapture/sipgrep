@@ -158,6 +158,7 @@ const (
 	ThemeAccent
 	ThemeBar
 	CaptureUploadCmd
+	CaptureMemLimit
 	Mode
 	MetricsListen
 	Count
@@ -256,6 +257,7 @@ var settings = []Setting{
 	{ThemeAccent, "theme.accent", FmtString, "", nil},
 	{ThemeBar, "theme.bar", FmtString, "", nil},
 	{CaptureUploadCmd, "capture.uploadcmd", FmtString, "", nil},
+	{CaptureMemLimit, "capture.memlimit", FmtString, "", nil},
 	{Mode, "mode", FmtEnum, "sn", enumMode},
 	{MetricsListen, "metrics.listen", FmtString, "", nil},
 }
