@@ -73,14 +73,14 @@ type CallList struct {
 	countUnrotated int
 	// lastExpire is the second (of packet time) of the last expiration
 	// check of the active calls
-	lastExpire     int64
+	lastExpire int64
 	// activeSeq numbers the calls added to the active list and byDst
 	// indexes their streams by destination (see streamindex.go)
-	activeSeq uint64
-	byDst     map[packet.Address][]dstRef
-	limit          int
-	onlyCalls      bool
-	ignoreIncomp   bool
+	activeSeq    uint64
+	byDst        map[packet.Address][]dstRef
+	limit        int
+	onlyCalls    bool
+	ignoreIncomp bool
 
 	matchExpr   string
 	matchRegex  *regexp.Regexp
