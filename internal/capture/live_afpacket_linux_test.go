@@ -109,6 +109,10 @@ func TestAFPacketLoopback(t *testing.T) {
 		if _, ok := readUntil(t, h, "filtered-"+tag, 500*time.Millisecond); ok {
 			t.Errorf("%s: filtered packet captured", dev)
 		}
+		// the kernel counted at least the packets we read
+		if recv, drop, ok := h.captureStats(); !ok || recv == 0 || drop > recv {
+			t.Errorf("%s: kernel stats recv %d drop %d ok %v", dev, recv, drop, ok)
+		}
 		c.Close()
 		other.Close()
 		h.Close()

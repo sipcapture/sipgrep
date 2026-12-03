@@ -42,6 +42,7 @@ import (
 	"github.com/google/gopacket/pcapgo"
 
 	"github.com/sipcapture/sipgrep/internal/media"
+	"github.com/sipcapture/sipgrep/internal/metrics"
 	"github.com/sipcapture/sipgrep/internal/packet"
 	"github.com/sipcapture/sipgrep/internal/setting"
 	"github.com/sipcapture/sipgrep/internal/sip"
@@ -320,6 +321,13 @@ func (s *Source) readFrame() (frame, bool) {
 		if s.bpf != nil && !s.bpf.Matches(ci, data) {
 			continue
 		}
+		if s.infile != "" {
+			mFilePackets.Inc()
+			mFileBytes.Add(uint64(ci.Length))
+		} else {
+			mDevicePackets.Inc()
+			mDeviceBytes.Add(uint64(ci.Length))
+		}
 		link, linkHL := s.link, s.linkHL
 		if s.ngReader != nil && ci.InterfaceIndex > 0 {
 			if iface, err := s.ngReader.Interface(ci.InterfaceIndex); err == nil {
@@ -486,6 +494,7 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 	// one (libpcap puts the tag back in "any" frames)
 	if cfg.dedup != nil {
 		if nl := networkOffset(raw, link, linkHL); nl < len(raw) && cfg.dedup.duplicate(hdr.Timestamp, raw[nl:]) {
+			metrics.Duplicates.Inc()
 			return
 		}
 	}
@@ -588,7 +597,11 @@ func (s *Source) parsePacket(hdr packet.CaptureInfo, raw []byte, link, linkHL in
 // hepDuplicate returns true when the HEP packet was already received from
 // another capture agent (sngrep #428)
 func hepDuplicate(pkt *packet.Packet) bool {
-	return cfg.hepDedup != nil && cfg.hepDedup.duplicateHEP(pkt)
+	if cfg.hepDedup != nil && cfg.hepDedup.duplicateHEP(pkt) {
+		metrics.HEPDuplicates.Inc()
+		return true
+	}
+	return false
 }
 
 // deliver parses a complete packet and stores, dumps and forwards it
@@ -1188,6 +1201,7 @@ func parse(pkt *packet.Packet) bool {
 		}
 		if stream := sip.CheckRTPPacket(pkt); stream != nil {
 			pkt.Type = packet.RTP
+			metrics.RTPPackets.Inc()
 			if cfg.rtpCapture {
 				stream.Call().AddRTPPacket(pkt)
 				return true

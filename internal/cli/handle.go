@@ -21,12 +21,15 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/sipcapture/sipgrep/internal/capture"
+	"github.com/sipcapture/sipgrep/internal/metrics"
 	"github.com/sipcapture/sipgrep/internal/packet"
+	"github.com/sipcapture/sipgrep/internal/sip"
 )
 
 // dialog termination reasons (mirrors sipgrep 2.x)
@@ -194,13 +197,18 @@ func (st *state) process(pkt *packet.Packet, msg []byte, now time.Time) (print, 
 	ts := pkt.Time().Unix()
 
 	if !st.o.dialogMatch {
-		if st.o.stats {
-			st.updateStats(parseSIP(msg))
+		if st.o.stats || st.o.metricsAddr != "" {
+			p := parseSIP(msg)
+			countMetrics(p)
+			if st.o.stats {
+				st.updateStats(p)
+			}
 		}
 		return st.m.match(msg), false
 	}
 
 	p := parseSIP(msg)
+	countMetrics(p)
 	if st.o.stats {
 		st.updateStats(p)
 	}
@@ -469,4 +477,29 @@ func rotatedName(base string, counter int, t time.Time) string {
 	}
 	return fmt.Sprintf("%s_%06d_%04d%02d%02d%02d%02d%02d%s",
 		name, counter, t.Year(), int(t.Month()), t.Day(), t.Hour(), t.Minute(), t.Second(), ext)
+}
+
+// countMetrics counts a SIP message in the --metrics counters, with the
+// same bounded labels as the sngrep mode: known methods or OTHER, status
+// codes 100-699 or other
+func countMetrics(p sipInfo) {
+	if p.callID == "" {
+		return // not SIP
+	}
+	if p.isRequest {
+		m := p.method
+		if id := sip.MethodFromString(m); id <= 0 || id >= sip.MethodUnknown {
+			m = "OTHER"
+		}
+		metrics.SIPRequests.With(m).Inc()
+		return
+	}
+	if p.reply == 0 {
+		return
+	}
+	code := "other"
+	if p.reply >= 100 && p.reply <= 699 {
+		code = strconv.Itoa(p.reply)
+	}
+	metrics.SIPResponses.With(code).Inc()
 }

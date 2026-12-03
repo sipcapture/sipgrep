@@ -187,6 +187,7 @@ sipgrep -N -q -I in.pcap -T out.txt      # no interface, text dump
 sipgrep -N -q -I in.pcap -T out.txt --text-sort   # text dump in time order, all dialogs
 sipgrep -m                               # RTP media inspector (F6)
 sipgrep --no-rtp -d eth0                 # SIP only, don't parse RTP
+sipgrep -N -q -L udp:0.0.0.0:9060 --metrics 9100   # headless HEP collector with Prometheus metrics
 ```
 
 `sipgrep -h` lists all options. They are the same as sngrep's.
@@ -213,6 +214,50 @@ sipgrep cli -d eth0 -H udp:10.0.0.1:9060 # duplicate captured SIP as HEP
 `sipgrep cli -h` lists the grep-mode options. See `PORTING.md` for the few
 deliberate differences from sipgrep 2.x (the friendly-scanner "kill" options
 are not included, and matching uses Go's RE2 instead of PCRE2).
+
+### Prometheus metrics (`--metrics`)
+
+`--metrics [host:]port` serves counters in the Prometheus text format at
+`http://host:port/metrics`, in both modes (`sipgrep --metrics 9100 ...` and
+`sipgrep cli --metrics 9100 ...`), or set `metrics.listen` in the config
+file. It is off unless asked for. A bare port listens on all addresses; use
+`127.0.0.1:9100` to keep it local. The endpoint is plain HTTP without
+authentication, as usual for exporters. Typical use is a headless collector:
+
+```
+sipgrep -N -q -L udp:0.0.0.0:9060 --metrics 9100        # HEP from Homer agents
+sipgrep -N -q -d eth0 --metrics 127.0.0.1:9100 port 5060 # live capture
+```
+
+| Metric | Type | Labels | Meaning |
+|--------|------|--------|---------|
+| `sipgrep_capture_packets_total` | counter | `source` (`device`, `file`, `hep`) | Packets read, after the BPF filter |
+| `sipgrep_capture_bytes_total` | counter | `source` | Their bytes |
+| `sipgrep_capture_kernel_received_total` | counter | `device` | Packets the kernel capture socket received (AF_PACKET, /dev/bpf or libpcap stats) |
+| `sipgrep_capture_kernel_dropped_total` | counter | `device` | Packets the kernel dropped because the buffer (`-B`) was full |
+| `sipgrep_capture_duplicates_total` | counter | | Duplicate frames dropped by `capture.dedup` (`-d any`) |
+| `sipgrep_hep_invalid_total` | counter | | HEP packets on `-L` that could not be decoded (or had a wrong password) |
+| `sipgrep_hep_duplicates_total` | counter | | HEP packets already received from another agent |
+| `sipgrep_sip_requests_total` | counter | `method` | SIP requests; unknown methods are `OTHER` |
+| `sipgrep_sip_responses_total` | counter | `code` | SIP responses by status code |
+| `sipgrep_sip_retransmissions_total` | counter | | Retransmissions in stored dialogs |
+| `sipgrep_dialogs_created_total` | counter | | Dialogs stored (after the match expression and `-c`) |
+| `sipgrep_dialogs_rotated_total` | counter | | Dialogs dropped to make room when the limit (`-l`) is reached |
+| `sipgrep_dialogs` | gauge | | Dialogs stored now |
+| `sipgrep_calls` | gauge | `state` | Stored INVITE dialogs by state: `call_setup`, `in_call` (the active calls), `cancelled`, `rejected`, `diverted`, `busy`, `completed` |
+| `sipgrep_rtp_packets_total` | counter | | RTP/RTCP packets matched to a stream from SDP |
+| `sipgrep_rtp_streams` | gauge | | RTP/RTCP streams of the stored dialogs |
+| `sipgrep_rtp_streams_active` | gauge | | Streams that received packets in the last seconds |
+| `sipgrep_build_info` | gauge | `version`, `commit` | Always 1 |
+| `sipgrep_start_time_seconds` | gauge | | Start time (Unix seconds) |
+
+SIP requests and responses are counted for every SIP message seen, before
+the match expression and `-c` filters; the dialog, call and stream metrics
+describe what sipgrep keeps in memory, so they are bounded by the capture
+limit (`-l`, `capture.limit`). In `cli` mode only the capture, HEP and SIP
+message counters are reported. Label values are bounded (known methods,
+codes 100-699), so the number of series stays small. The server is a small
+built-in HTTP responder, not `net/http`, to keep the static binary small.
 
 ## Keys
 

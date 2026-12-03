@@ -32,6 +32,7 @@ import (
 
 	"github.com/sipcapture/sipgrep/internal/capture"
 	"github.com/sipcapture/sipgrep/internal/getopt"
+	"github.com/sipcapture/sipgrep/internal/metrics"
 	"github.com/sipcapture/sipgrep/internal/packet"
 	"github.com/sipcapture/sipgrep/internal/sip"
 	"github.com/sipcapture/sipgrep/internal/version"
@@ -92,7 +93,13 @@ type options struct {
 
 	bpf       string
 	matchExpr string
+
+	metricsAddr string // --metrics
 }
+
+const optMetrics = 0x10000
+
+var longOpts = []getopt.LongOption{{Name: "metrics", HasArg: true, Short: optMetrics}}
 
 // Run executes the sipgrep 2.x compatible grep mode.
 func Run(args []string) int {
@@ -105,7 +112,7 @@ func Run(args []string) int {
 		portrange:   "5060-5061",
 	}
 
-	opts, rest, err := getopt.Parse(args, shortOpts, nil)
+	opts, rest, err := getopt.Parse(args, shortOpts, longOpts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		usage()
@@ -113,6 +120,8 @@ func Run(args []string) int {
 	}
 	for _, op := range opts {
 		switch op.Opt {
+		case optMetrics:
+			o.metricsAddr = op.Arg
 		case 'h':
 			usage()
 			return 0
@@ -374,6 +383,20 @@ func (o *options) run(tsDelta bool) int {
 	capture.SetPacketHandler(st.handle)
 	defer capture.SetPacketHandler(nil)
 
+	if o.metricsAddr != "" {
+		addr, err := metrics.ListenAddr(o.metricsAddr)
+		if err == nil {
+			var srv *metrics.Server
+			if srv, err = metrics.Default.Serve(addr); err == nil {
+				defer srv.Close()
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Couldn't start metrics server on %s: %v\n", o.metricsAddr, err)
+			return 1
+		}
+	}
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 
@@ -446,6 +469,7 @@ func usage() {
    -P  is use specified portrange instead of default 5060-5061
    -d  is use specified device instead of the pcap default
    -z  is make statistics count maximum <duration> seconds
+   --metrics [host:]port  serve Prometheus metrics at http://host:port/metrics
 `)
 }
 

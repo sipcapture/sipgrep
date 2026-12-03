@@ -309,3 +309,18 @@ func Devices() ([]string, error) {
 func Features() string {
 	return " * Compiled with BPF device live capture support (without libpcap).\n"
 }
+
+// captureStats returns the packets received and dropped by the BPF device
+// (BIOCGSTATS; the counters are cumulative)
+func (h *bpfHandle) captureStats() (recv, drop uint64, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.fd < 0 || h.closed.Load() {
+		return 0, 0, false
+	}
+	var st unix.BpfStat
+	if err := ioctlPtr(h.fd, unix.BIOCGSTATS, unsafe.Pointer(&st)); err != nil {
+		return 0, 0, false
+	}
+	return uint64(st.Recv), uint64(st.Drop), true
+}
