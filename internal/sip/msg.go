@@ -30,6 +30,8 @@ import (
 
 // Msg is a SIP message (request or response) belonging to a call
 type Msg struct {
+	// mem is the memory accounted for the message (see msgMemSize)
+	mem int64
 	// ReqResp is the request method or response code
 	ReqResp int
 	// MethodStr is the request method text when not a known method
@@ -63,7 +65,13 @@ func (m *Msg) HasSDP() bool { return len(m.Medias) > 0 }
 func (m *Msg) MediaCount() int { return len(m.Medias) }
 
 // AddMedia adds a SDP media to the message
-func (m *Msg) AddMedia(media *Media) { m.Medias = append(m.Medias, media) }
+func (m *Msg) AddMedia(media *Media) {
+	m.Medias = append(m.Medias, media)
+	m.mem += mediaOverhead
+	if m.Call != nil {
+		m.Call.addMem(mediaOverhead)
+	}
+}
 
 // Payload returns the message payload as text
 func (m *Msg) Payload() string { return string(m.Packet.Payload) }
