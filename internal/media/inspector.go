@@ -94,7 +94,10 @@ func SetStandalone(v bool) {
 func Standalone() bool { return standalone }
 
 // Reset removes all flows
-func Reset() { flows = flows[:0] }
+func Reset() {
+	flows = flows[:0]
+	flowIndex = nil
+}
 
 // FlowCount returns the number of tracked flows
 func FlowCount() int { return len(flows) }
@@ -126,26 +129,39 @@ func SnapshotStats() Stats {
 	return s
 }
 
+// flowKey identifies a RTP flow
+type flowKey struct {
+	src, dst packet.Address
+	ssrc     uint32
+}
+
+// flowIndex maps the flows to their position in flows
+var flowIndex map[flowKey]int
+
 func findFlow(p *packet.Packet, ssrc uint32, now uint64) *Flow {
-	oldest := 0
-	for i := range flows {
-		f := &flows[i]
-		if f.SSRC == ssrc && f.Src.Equals(p.Src) && f.Dst.Equals(p.Dst) {
-			return f
-		}
-		if flows[i].LastUs < flows[oldest].LastUs {
-			oldest = i
-		}
+	key := flowKey{p.Src, p.Dst, ssrc}
+	if i, ok := flowIndex[key]; ok {
+		return &flows[i]
 	}
-	var f *Flow
+	if flowIndex == nil {
+		flowIndex = map[flowKey]int{}
+	}
+	var i int
 	if len(flows) < MaxFlows {
 		flows = append(flows, Flow{})
-		f = &flows[len(flows)-1]
+		i = len(flows) - 1
 	} else {
-		f = &flows[oldest]
+		for j := range flows {
+			if flows[j].LastUs < flows[i].LastUs {
+				i = j
+			}
+		}
+		old := &flows[i]
+		delete(flowIndex, flowKey{old.Src, old.Dst, old.SSRC})
 	}
-	*f = Flow{Src: p.Src, Dst: p.Dst, SSRC: ssrc, FirstUs: now, LastUs: now}
-	return f
+	flows[i] = Flow{Src: p.Src, Dst: p.Dst, SSRC: ssrc, FirstUs: now, LastUs: now}
+	flowIndex[key] = i
+	return &flows[i]
 }
 
 // Ingest processes a packet. Returns true if it was accounted as RTP.
