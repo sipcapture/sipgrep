@@ -54,7 +54,7 @@ so it was done the same evening.
 
 ## Build
 
-Go 1.21 or later is needed.
+Go 1.26 or later is needed.
 
 ```
 # default: static binary without cgo and libpcap; live capture with
