@@ -18,9 +18,12 @@ want with a subcommand:
   decryption and pcap export.
 
 Both lineages are first-class: everything sngrep does and everything the old
-sipgrep did lives in the same 3.0 binary — you just choose the mode. For
-backward compatibility `sn` is the default, so plain `sipgrep ...` opens the
-sngrep interface and existing 3.0 commands keep working unchanged. The whole
+sipgrep did lives in the same 3.0 binary — you just choose the mode. When no
+subcommand is given, the mode comes from the `mode` setting in the config
+file (`set mode sn` or `set mode cli`); it defaults to `sn`, so out of the
+box plain `sipgrep ...` opens the sngrep interface and existing 3.0 commands
+keep working unchanged. An explicit `sipgrep sn ...` or `sipgrep cli ...`
+always overrides the setting. The whole
 thing builds to a single static binary with no ncurses or OpenSSL dependency.
 See [PORTING.md](PORTING.md) for what was ported, how it was tested and the
 differences from both sngrep and sipgrep 2.x.
@@ -192,8 +195,9 @@ sipgrep --no-rtp -d eth0                 # SIP only, don't parse RTP
 
 The classic headless, line-oriented behaviour of the old C sipgrep 2.x lives
 in the `cli` subcommand, with its original options. `sipgrep` with no
-subcommand (or `sipgrep sn`) is the sngrep interface above; `sipgrep cli` is
-the grep tool.
+subcommand is the sngrep interface above unless you set `mode cli` in the
+config file; `sipgrep sn` and `sipgrep cli` select a mode explicitly whatever
+the config says.
 
 ```
 sipgrep cli -I capture.pcap              # dump SIP dialogs from a pcap

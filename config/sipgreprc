@@ -5,6 +5,13 @@
 ##
 
 ##-----------------------------------------------------------------------------
+## Default mode when no subcommand is given on the command line:
+##   sn  - the sngrep interactive interface (default)
+##   cli - the classic grep-like sipgrep 2.x behaviour
+## An explicit "sipgrep sn ..." or "sipgrep cli ..." always overrides this.
+# set mode sn
+
+##-----------------------------------------------------------------------------
 ## Call flow color grouping: request, cseq or callid
 # set colormode callid
 ## Color theme: classic, modern, professional or simple (themes need 256
