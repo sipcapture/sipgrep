@@ -18,6 +18,7 @@
 package cli
 
 import (
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -187,6 +188,65 @@ func TestMatchExpressionStartsDialogThenFollows(t *testing.T) {
 	resp := response("cid@h", "200 OK", "222")
 	if pr, _ := st.process(pkt(resp, ts), resp, ts); !pr {
 		t.Error("known-dialog response should print even when it doesn't match")
+	}
+}
+
+func TestFriendlyScannerStop(t *testing.T) {
+	// A UDP listener plays the scanner; sendStop must deliver the stop packet
+	// to the source address of the scanning packet.
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	scanner := conn.LocalAddr().(*net.UDPAddr)
+
+	o := &options{multiline: true, dialogMatch: true, cleanup: true, quiet: 1, killUA: DefaultFriendlyScannerUAC}
+	st := newState(o)
+
+	scan := []byte("OPTIONS sip:100@host SIP/2.0\r\n" +
+		"From: <sip:100@host>;tag=1\r\nTo: <sip:100@host>\r\n" +
+		"Call-ID: scan@h\r\nCSeq: 1 OPTIONS\r\n" +
+		"User-Agent: friendly-scanner\r\nContent-Length: 0\r\n\r\n")
+	p := packet.New(4, packet.ProtoUDP,
+		packet.Address{IP: "127.0.0.1", Port: uint16(scanner.Port)},
+		packet.Address{IP: "127.0.0.1", Port: 5060}, 0)
+	p.Type = packet.SIPUDP
+	p.AddFrame(packet.CaptureInfo{Timestamp: time.Now()}, scan)
+	p.SetPayload(scan)
+
+	done := make(chan []byte, 1)
+	go func() {
+		buf := make([]byte, 2048)
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		n, _, _ := conn.ReadFrom(buf)
+		done <- buf[:n]
+	}()
+
+	st.handle(p)
+
+	select {
+	case got := <-done:
+		if !strings.HasPrefix(string(got), "SIP/2.0 200") {
+			t.Errorf("stop packet = %q", got)
+		}
+		if !strings.Contains(string(got), "tag=683a653a7901746865726501627965") {
+			t.Errorf("stop packet missing SipVicious sentinel tag")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no stop packet received")
+	}
+}
+
+func TestFriendlyScannerNoMatch(t *testing.T) {
+	o := &options{multiline: true, dialogMatch: true, cleanup: true, quiet: 1, killUA: DefaultFriendlyScannerUAC}
+	st := newState(o)
+	// A normal INVITE (no friendly-scanner UA) must not trigger a stop packet;
+	// sendStop to an unroutable address would error, so just ensure no panic
+	// and that processing continues.
+	ts := time.Unix(1700000000, 0)
+	if pr, _ := st.process(pkt(invite("c@h"), ts), invite("c@h"), ts); !pr {
+		t.Error("normal invite should still be processed")
 	}
 }
 

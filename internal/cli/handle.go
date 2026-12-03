@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -139,6 +140,18 @@ func (st *state) handle(pkt *packet.Packet) {
 		}
 		msg := seg[:msgLen]
 		off += msgLen
+
+		// Reactive friendly-scanner defence (-J/-j): if this message comes
+		// from a scanner with the watched User-Agent, reply to its own source
+		// with the SipVicious stop packet.
+		if st.o.killUA != "" {
+			if p := parseSIP(msg); p.ua != "" && strings.Contains(p.ua, st.o.killUA) {
+				if st.o.quiet < 3 {
+					fmt.Printf("Killing friendly scanner [%s]...\n", st.o.killUA)
+				}
+				st.sendStop(pkt.Src)
+			}
+		}
 
 		print, abort := st.process(pkt, msg, now)
 		if abort {
