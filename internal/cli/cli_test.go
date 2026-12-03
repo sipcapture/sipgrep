@@ -159,7 +159,7 @@ func TestDialogFollow(t *testing.T) {
 	if pr, _ := st.process(pkt(response("cid@h", "200 OK", "222"), ts2), response("cid@h", "200 OK", "222"), ts2); !pr {
 		t.Fatal("200 should print as known dialog")
 	}
-	if st.dialogs["cid@h"].cdrConn != ts2.Unix() {
+	if !st.dialogs["cid@h"].cdrConn.Equal(ts2) {
 		t.Errorf("cdrConn not set: %+v", st.dialogs["cid@h"])
 	}
 	ts3 := ts.Add(2 * time.Second)
