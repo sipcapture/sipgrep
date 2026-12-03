@@ -245,6 +245,7 @@ func (u *callFlowUI) drawFooter() {
 		keyStr(keys.ActionShowHelp), "Help",
 		keyStr(keys.ActionSDPInfo), "SDP",
 		keyStr(keys.ActionToggleMedia), "RTP",
+		keyStr(keys.ActionSaveAudio), "Audio",
 		keyStr(keys.ActionShowFlowEx), "Extended",
 		keyStr(keys.ActionCompress), "Compressed",
 		keyStr(keys.ActionShowRaw), "Raw",
@@ -1234,6 +1235,13 @@ func (u *callFlowUI) handleKey(key int) int {
 			next.setMsg(u.arrowAt(u.curArrow).message())
 		case keys.ActionToggleTime:
 			u.arrowtime = !u.arrowtime
+		case keys.ActionSaveAudio:
+			a := u.arrowAt(u.curArrow)
+			if a == nil || a.typ != arrowRTP || a.stream == nil || a.stream.Type != packet.RTP || a.stream.UDPTL {
+				dialogRun("Select a RTP stream arrow (%s shows them) to save its audio as WAV.", keyStr(keys.ActionToggleMedia))
+				break
+			}
+			createPanel(panelSaveAudio).(*saveAudioUI).setStream(a.stream)
 		case keys.ActionSelect:
 			if u.selected == -1 {
 				u.selected = u.curArrow
@@ -1304,6 +1312,7 @@ func (u *callFlowUI) help() {
 			"T           Restore raw preview size",
 			"D           Only show SDP messages",
 			"F6/v        Open Media Inspector (RTP streams)",
+			"W           Save selected RTP stream audio as WAV (G.711)",
 			"Left/Right  Scroll columns horizontally",
 		}
 		for i, l := range lines {

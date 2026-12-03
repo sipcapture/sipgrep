@@ -3,7 +3,8 @@
 
 Usage: gen_testdata.py OUTDIR
 
-Creates rtp.pcap, tcp.pcap, ws.pcap, vlan.pcap, sll.pcap, esp.pcap and,
+Creates rtp.pcap, rtp_audio.pcap (gen_testdata.py --audio FILE makes only
+that one), tcp.pcap, ws.pcap, vlan.pcap, sll.pcap, esp.pcap and,
 when the openssl command is available, tls.pcap + tls.key (SIP over TLS
 1.2 with RSA key exchange, so it can be decrypted with the private key),
 tls_resume_*.pcap (resumed RSA sessions) and tls12_*/tls13_* captures with
@@ -135,6 +136,78 @@ def gen_rtp(path):
     body = struct.pack('!I', 0x22222222) + struct.pack('!IIIII', 0, 0, 0, 150, 24000)
     body += struct.pack('!IBBHIIII', 0x11111111, 5, 0, 3, 1149, 12, 0, 0)
     c.udp(T0 + 4.5, B, 5001, A, 4001, struct.pack('!BBH', 0x81, 200, (len(body) + 4) // 4 - 1) + body)
+    c.write(path)
+
+
+def lin2ulaw(x):
+    """G.711 mu-law encoder (ITU-T G.711)"""
+    sign = 0x80 if x < 0 else 0
+    x = min(abs(x), 32635) + 0x84
+    exp = 7
+    while exp > 0 and not x & (0x4000 >> (7 - exp)):
+        exp -= 1
+    return ~(sign | (exp << 4) | ((x >> (exp + 3)) & 0x0f)) & 0xff
+
+
+def lin2alaw(x):
+    """G.711 A-law encoder (ITU-T G.711)"""
+    sign = 0x80 if x >= 0 else 0
+    if x < 0:
+        x = -x - 1
+    x = min(x, 32767)
+    if x < 256:
+        v = x >> 4
+    else:
+        exp = 1
+        while exp < 7 and x >= (256 << exp):
+            exp += 1
+        v = (exp << 4) | ((x >> (exp + 3)) & 0x0f)
+    return (sign | v) ^ 0x55
+
+
+def tone(freq, n0, count, enc):
+    import math
+    return bytes(enc(int(12000 * math.sin(2 * math.pi * freq * (n0 + k) / 8000))) for k in range(count))
+
+
+def gen_rtp_audio(path):
+    """G.711 call for the WAV export: A->B 440 Hz PCMU with a 16 bit
+    sequence and 32 bit timestamp wrap, a lost, a reordered and a duplicated
+    packet, a RFC 4733 event and a SSRC change; B->A 1 kHz PCMA"""
+    c = Capture()
+    dialog(c, lambda t, s, d, p: c.udp(t, s, 5060, d, 5060, p))
+
+    def rtp(us, src, sport, dst, dport, seq, ts, ssrc, pt, payload):
+        c.udp(T0 + 1.1 + us / 1e6, src, sport, dst, dport,
+              struct.pack('!BBHII', 0x80, pt, seq & 0xffff, ts & 0xffffffff, ssrc) + payload)
+
+    sent = []
+    for i in range(150):
+        us = i * 20000
+        if i < 100:
+            ssrc, seq, ts = 0xAAAA0001, 65500 + i, 0xFFFFF000 + i * 160
+        else:
+            ssrc, seq, ts = 0xAAAA0002, i, 12345 + (i - 100) * 160
+        if i == 50:
+            continue  # lost
+        if 120 <= i < 124:  # DTMF '1' instead of audio
+            ev = struct.pack('!BBH', 1, 0x0a | (0x80 if i == 123 else 0), (i - 119) * 160)
+            sent.append((us, seq, 12345 + 20 * 160, ssrc, 101, ev))
+            continue
+        pkt = (us, seq, ts, ssrc, 0, tone(440, i * 160, 160, lin2ulaw))
+        if i == 60:
+            pkt = (61 * 20000 + 1000,) + pkt[1:]  # arrives after 61
+        if i == 70:
+            sent.append(pkt)  # duplicate
+            pkt = (us + 3000,) + pkt[1:]
+        if i % 7 == 3:
+            pkt = (us + 4000,) + pkt[1:]  # late (jitter)
+        sent.append(pkt)
+    for us, seq, ts, ssrc, pt, pl in sorted(sent, key=lambda p: p[0]):
+        rtp(us, A, 4000, B, 5000, seq, ts, ssrc, pt, pl)
+    for i in range(150):
+        rtp(i * 20000 + 5000, B, 5000, A, 4000, 3000 + i, 8000 + i * 160, 0xBBBB0001, 8,
+            tone(1000, i * 160, 160, lin2alaw))
     c.write(path)
 
 
@@ -373,7 +446,11 @@ def main():
     if len(sys.argv) == 5 and sys.argv[1] == '--tls13':
         gen_tls(sys.argv[2], sys.argv[3], newkey=False, tls13=True, keylog=sys.argv[4])
         return
+    if len(sys.argv) == 3 and sys.argv[1] == '--audio':
+        gen_rtp_audio(sys.argv[2])
+        return
     out = sys.argv[1] if len(sys.argv) > 1 else '.'
+    gen_rtp_audio(os.path.join(out, 'rtp_audio.pcap'))
     gen_rtp(os.path.join(out, 'rtp.pcap'))
     gen_tcp(os.path.join(out, 'tcp.pcap'))
     gen_ws(os.path.join(out, 'ws.pcap'))

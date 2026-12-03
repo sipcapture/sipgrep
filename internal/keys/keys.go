@@ -126,6 +126,7 @@ const (
 	ActionSortNext
 	ActionSortSwap
 	ActionToggleTime
+	ActionSaveAudio
 	ActionSentinel
 )
 
@@ -195,6 +196,7 @@ var bindings = []Binding{
 	{ActionSortNext, "sortnext", []int{'>'}},
 	{ActionSortSwap, "sortswap", []int{'z'}},
 	{ActionToggleTime, "toggletime", []int{'w'}},
+	{ActionSaveAudio, "saveaudio", []int{'W'}},
 }
 
 func init() {

@@ -224,6 +224,7 @@ are not included, and matching uses Go's RE2 instead of PCRE2).
 | R | Raw messages |
 | Space | Select dialogs (shown together in the call flow) |
 | F2 / s | Save capture (pcap, pcap with RTP, txt, csv) |
+| W (call flow) | Save the selected RTP stream as WAV |
 | F3 / / | Display filter |
 | F5 / Ctrl-L | Clear the list |
 | F6 / v | RTP media dashboard |
@@ -239,8 +240,37 @@ are not included, and matching uses Go's RE2 instead of PCRE2).
 In the call flow, `F3`/`m` toggles media (RTP streams), `D` shows only SDP
 messages, `s` compresses the columns, `t` toggles the raw preview, `F2`/`d`
 cycles the SDP display, `Enter` shows the raw message, and `Space` on two
-messages opens the message diff. Key bindings can be changed in the
-configuration file.
+messages opens the message diff. `W` on a RTP stream arrow saves its audio
+as a WAV file (see below). Key bindings can be changed in the configuration
+file.
+
+### Listening to a call (RTP to WAV)
+
+Start sipgrep with `-r` (or `set capture.rtp on`) so the RTP packets are kept,
+open the call flow, show the streams with `F3`/`m`, move to a RTP arrow and
+press `W`:
+
+```
+sipgrep -r -I call.pcap        # then Enter, F3, select a RTP arrow, W
+```
+
+The dialog saves a 8 kHz 16 bit WAV file, either the selected direction (mono)
+or both directions (stereo: left is the selected stream, right is the reverse
+one, aligned by capture time), so the call can be played with any audio player
+without Wireshark.
+
+- G.711 is decoded: PCMU and PCMA, static payload types 0/8 or dynamic ones
+  mapped by `a=rtpmap`. Other codecs are refused, and their packets inside a
+  G.711 stream are left silent.
+- Packets are placed by RTP timestamp: reordered packets go to their place,
+  duplicates are dropped, lost packets, comfort noise and DTMF (RFC 4733)
+  become silence. Sequence and timestamp wrap are handled.
+- A new SSRC, or a timestamp jump far larger than the capture time elapsed,
+  starts a new segment placed by capture time.
+- SRTP streams are exported when they are decrypted with the SDES keys of the
+  call (`a=crypto`).
+
+`capture.uploadcmd`, when set, also runs on the saved WAV file.
 
 ## Configuration
 

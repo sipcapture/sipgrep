@@ -57,6 +57,7 @@ const (
 	panelSettings
 	panelStats
 	panelMediaDashboard
+	panelSaveAudio
 	panelCount
 )
 
@@ -116,6 +117,7 @@ func resetPanels() {
 		&settingsUI{uiBase: uiBase{typ: panelSettings}},
 		&statsUI{uiBase: uiBase{typ: panelStats}},
 		&mediaDashboardUI{uiBase: uiBase{typ: panelMediaDashboard}},
+		&saveAudioUI{uiBase: uiBase{typ: panelSaveAudio}},
 	}
 }
 

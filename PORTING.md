@@ -157,6 +157,9 @@ Bug fixes and improvements:
 - **Save dialog**: on an error the dialog stays open so the name or path can
   be fixed; CSV export always escapes values starting with `= + - @`.
 - **Call flow**: RFC4733 event arrows are filtered with their stream state.
+- **RTP to WAV** (new): `W` on a RTP stream arrow saves its G.711 audio
+  (PCMU/PCMA, mono or both directions in stereo) as a WAV file, packets
+  placed by RTP timestamp (`internal/audio`). Needs `-r`/`capture.rtp`.
 - **Call flow display**: in-dialog INVITEs are labeled RE-INVITE
   (`cf.reinvite`, sngrep #180); Left/Right scroll the columns horizontally
   when they don't fit, keeping the times visible, and moving to a message
