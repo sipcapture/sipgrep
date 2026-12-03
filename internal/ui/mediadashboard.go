@@ -52,8 +52,6 @@ func (u *mediaDashboardUI) destroy() {}
 
 func (u *mediaDashboardUI) resize() { u.resizeFull() }
 
-func (u *mediaDashboardUI) help() {}
-
 func (u *mediaDashboardUI) handleMouse(key int) int { return keyNotHandled }
 
 // redraw once per second

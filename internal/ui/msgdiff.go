@@ -148,7 +148,6 @@ func drawDiffMessage(win *Window, msg *sip.Msg, hl []bool) {
 
 func (u *msgDiffUI) handleKey(key int) int   { return keyNotHandled }
 func (u *msgDiffUI) handleMouse(key int) int { return keyNotHandled }
-func (u *msgDiffUI) help()                   {}
 
 func (u *msgDiffUI) setMsgs(one, two *sip.Msg) {
 	u.one, u.two = one, two
