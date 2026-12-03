@@ -807,8 +807,9 @@ func DataIsUDPTL(data []byte) bool {
 func (l *CallList) checkUDPTL(pkt *packet.Packet) *Stream {
 	src, dst := pkt.Src, pkt.Dst
 	var stream *Stream
-	for i := len(l.active) - 1; i >= 0 && stream == nil; i-- {
-		stream = l.active[i].findUDPTLStream(src, dst, false)
+	refs := l.callsTo(dst)
+	for i := len(refs) - 1; i >= 0 && stream == nil; i-- {
+		stream = refs[i].call.findUDPTLStream(src, dst, false)
 	}
 	if stream == nil && setting.Enabled(setting.RTPPortMatch) {
 		stream = l.findPortStream(dst, func(s *Stream) bool { return s.UDPTL })
@@ -859,7 +860,7 @@ func (l *CallList) findPortStream(dst packet.Address, kind func(*Stream) bool) *
 			if s.IsComplete() || s.Dst.Port != dst.Port || !kind(s) {
 				continue
 			}
-			s.Dst = dst
+			call.setStreamDst(s, dst)
 			return s
 		}
 	}
@@ -868,8 +869,9 @@ func (l *CallList) findPortStream(dst packet.Address, kind func(*Stream) bool) *
 
 func (l *CallList) findStreamFormat(src, dst packet.Address, format uint32) *Stream {
 	var candidate *Stream
-	for i := len(l.active) - 1; i >= 0; i-- {
-		call := l.active[i]
+	refs := l.callsTo(dst)
+	for i := len(refs) - 1; i >= 0; i-- {
+		call := refs[i].call
 		for j := len(call.Streams) - 1; j >= 0; j-- {
 			stream := call.Streams[j]
 			if stream.Type != packet.RTP || stream.UDPTL {
@@ -894,8 +896,9 @@ func (l *CallList) findStreamFormat(src, dst packet.Address, format uint32) *Str
 }
 
 func (l *CallList) findRTCPStream(src, dst packet.Address) *Stream {
-	for i := len(l.active) - 1; i >= 0; i-- {
-		if stream := l.active[i].findStream(src, dst); stream != nil {
+	refs := l.callsTo(dst)
+	for i := len(refs) - 1; i >= 0; i-- {
+		if stream := refs[i].call.findStream(src, dst); stream != nil {
 			if stream.Type != packet.RTCP {
 				continue
 			}

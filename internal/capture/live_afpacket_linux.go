@@ -250,7 +250,8 @@ func (h *afHandle) Close() error {
 // SetBPFFilter compiles the filter for the kernel and attaches it to the
 // socket
 func (h *afHandle) SetBPFFilter(expr string) error {
-	klink, ulink := pcapfilter.KernelEther(), pcapfilter.Link{}
+	klink := pcapfilter.KernelEther()
+	var ulink pcapfilter.Link
 	var err error
 	if h.cooked {
 		klink = pcapfilter.KernelCooked()

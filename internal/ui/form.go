@@ -156,7 +156,6 @@ type Form struct {
 	Current int
 	Win     *Window
 	Page    int
-	posted  bool
 }
 
 // NewForm creates a form

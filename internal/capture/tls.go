@@ -250,6 +250,19 @@ func tlsFind(src, dst packet.Address) *tlsConn {
 	return nil
 }
 
+// maxTLSConns connections are followed: the oldest is forgotten for a new
+// one (connections whose end is not captured, or a SYN flood, would keep
+// adding)
+const maxTLSConns = 4096
+
+func tlsAdd(conn *tlsConn) {
+	if len(tlsConns) >= maxTLSConns {
+		tlsConns[0] = nil
+		tlsConns = tlsConns[1:]
+	}
+	tlsConns = append(tlsConns, conn)
+}
+
 func tlsDestroy(conn *tlsConn) {
 	for i, c := range tlsConns {
 		if c == conn {
@@ -288,7 +301,7 @@ func tlsProcessSegment(pkt *packet.Packet, flags uint8) {
 			return
 		}
 		if flags&thSyn != 0 && flags&thAck == 0 {
-			tlsConns = append(tlsConns, &tlsConn{client: pkt.Src, server: pkt.Dst, state: tcpStateSyn})
+			tlsAdd(&tlsConn{client: pkt.Src, server: pkt.Dst, state: tcpStateSyn})
 			return
 		}
 		// Connections whose TCP handshake was not captured can still be
@@ -297,7 +310,7 @@ func tlsProcessSegment(pkt *packet.Packet, flags uint8) {
 			return
 		}
 		conn = &tlsConn{client: pkt.Src, server: pkt.Dst, state: tcpStateEstablished}
-		tlsConns = append(tlsConns, conn)
+		tlsAdd(conn)
 	}
 	conn.direction = conn.dir(pkt.Src)
 	if flags&(thFin|thRst) != 0 && len(pkt.Payload) == 0 {
