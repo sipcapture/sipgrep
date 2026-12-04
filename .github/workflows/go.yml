@@ -20,7 +20,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -51,7 +51,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -66,12 +66,12 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
       - run: make -j4 cross
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sipgrep-cross
           path: dist/*
@@ -90,7 +90,7 @@ jobs:
     steps:
       # golden files are compared byte for byte
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -124,7 +124,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -146,7 +146,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -158,7 +158,7 @@ jobs:
           dist/sipgrep-linux-${{ matrix.arch }} -V
           dist/sipgrep-linux-${{ matrix.arch }} -F -N -q -I testdata/aaa.pcap -T out.txt
           cmp out.txt testdata/golden/aaa.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sipgrep-linux-${{ matrix.arch }}
           path: dist/sipgrep-linux-${{ matrix.arch }}
@@ -185,7 +185,7 @@ jobs:
           sudo dpkg -r sipgrep
           rpm -qip packages/*.rpm
           rpm -qlp packages/*.rpm | grep -qx /usr/bin/sipgrep
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: env.IS_RELEASE == 'true'
         with:
           name: sipgrep-packages-${{ matrix.arch }}
@@ -207,7 +207,7 @@ jobs:
           path: dist
           merge-multiple: true
       # Checksums of every attached file and an SPDX SBOM of the Go modules
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: src
       - uses: anchore/sbom-action@v0
