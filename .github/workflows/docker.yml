@@ -41,7 +41,7 @@ jobs:
             t="$img:3.0-dev"
           fi
           echo "tags=$t" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
