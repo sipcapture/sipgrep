@@ -20,14 +20,14 @@ jobs:
           - pkg: ./internal/sip
             target: FuzzMayContainFold
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: "master"
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
       - run: go test ${{ matrix.pkg }} -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 5m
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: crashers-${{ matrix.target }}
