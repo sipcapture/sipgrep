@@ -1,10 +1,10 @@
 # Weekly updates of the Go modules and the GitHub Actions, as pull
-# requests into the 3.0 branch.
+# requests into master.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
-    target-branch: "3.0"
+    target-branch: "master"
     schedule:
       interval: weekly
     groups:
@@ -12,6 +12,6 @@ updates:
         patterns: ["golang.org/x/*"]
   - package-ecosystem: github-actions
     directory: /
-    target-branch: "3.0"
+    target-branch: "master"
     schedule:
       interval: weekly

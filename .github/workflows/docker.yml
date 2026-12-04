@@ -1,12 +1,12 @@
 name: docker
 
 # Builds the container image (linux/amd64 and linux/arm64) on every push to
-# 3.0 to check the Dockerfile, and publishes it to ghcr.io when a 3.x
+# master to check the Dockerfile, and publishes it to ghcr.io when a 3.x
 # release or pre-release is published: ghcr.io/sipcapture/sipgrep:<tag>,
 # plus :latest for a release that is not a pre-release.
 on:
   push:
-    branches: ["3.0"]
+    branches: ["master", "3.0"]
     paths: ["Dockerfile", ".dockerignore", "go.mod", "go.sum", "**.go", ".github/workflows/docker.yml"]
   release:
     types: [published]
