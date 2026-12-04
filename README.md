@@ -29,7 +29,7 @@ See [PORTING.md](PORTING.md) for what was ported, how it was tested and the
 differences from both sngrep and sipgrep 2.x.
 
 The original ngrep based sipgrep 2.x C sources are still available on the
-`master` branch.
+[`master`](https://github.com/sipcapture/sipgrep/tree/master) branch.
 
 ## How we got here (or: the circle is complete)
 
