@@ -54,7 +54,7 @@ sipgrep 3.0 keeps the classic grep-like behaviour of the old C sipgrep 2.x
 | `sipgrep cli <options>` | classic headless, line-oriented SIP grep | sipgrep 2.x options |
 | `sipgrep <options>` | same as `sn`, so existing 3.0 invocations keep working | sngrep options |
 
-The `cli` mode is a Go reimplementation of `src/sipgrep.c` (on `master`) in
+The `cli` mode is a Go reimplementation of `src/sipgrep.c` (on the `2.x` branch) in
 `internal/cli`, built on the 3.0 capture, reassembly, HEP and pcap pipeline
 (via `capture.SetPacketHandler`) rather than wrapping the C code. It supports
 the regex match expression with `-i`/`-v`/`-w`/`-M`, the `-f`/`-t`/`-c`

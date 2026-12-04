@@ -1,12 +1,12 @@
 name: go
 
 # Pull requests run only the "test" job. The other platforms, the cross
-# builds and the static binaries run on pushes to 3.0 and on a release.
+# builds and the static binaries run on pushes to master (and the old 3.0 branch) and on a release.
 on:
   push:
-    branches: ["3.0"]
+    branches: ["master", "3.0"]
   pull_request:
-    branches: ["3.0"]
+    branches: ["master", "3.0"]
   # Publishing a release or pre-release whose tag starts with 3. (3.0.1,
   # v3.1.0, 3.1.0-rc1) builds the deb/rpm packages and attaches them and the
   # static binaries to that release.

@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "3.0"
+          ref: "master"
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
