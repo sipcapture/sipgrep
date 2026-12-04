@@ -1,17 +1,8 @@
-# Object files
-*.o
-
-# Libraries
-*.lib
-*.a
-
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
-
-# Executables
-*.exe
-*.out
-*.app
+/sipgrep
+/dist/
+*.pcap
+*.pcapng
+!testdata/*.pcap
+__pycache__/
+/build/
+*.test

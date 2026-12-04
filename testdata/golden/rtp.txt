@@ -1,0 +1,102 @@
+2023/11/14 22:13:20.000000 10.0.0.1:5060 -> 10.0.0.2:5060
+INVITE sip:bob@10.0.0.2 SIP/2.0
+Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK131
+From: <sip:alice@10.0.0.1>;tag=111
+To: <sip:bob@10.0.0.2>
+Call-ID: abc123@10.0.0.1
+CSeq: 1 INVITE
+Contact: <sip:x@10.0.0.1:5060>
+Content-Type: application/sdp
+Content-Length: 146
+
+v=0
+o=- 1 1 IN IP4 10.0.0.1
+s=-
+c=IN IP4 10.0.0.1
+t=0 0
+m=audio 4000 RTP/AVP 0 101
+a=rtpmap:0 PCMU/8000
+a=rtpmap:101 telephone-event/8000
+
+
+2023/11/14 22:13:20.010000 10.0.0.2:5060 -> 10.0.0.1:5060
+SIP/2.0 100 Trying
+Via: SIP/2.0/UDP 10.0.0.2:5060;branch=z9hG4bK118
+From: <sip:alice@10.0.0.1>;tag=111
+To: <sip:bob@10.0.0.2>
+Call-ID: abc123@10.0.0.1
+CSeq: 1 INVITE
+Contact: <sip:x@10.0.0.2:5060>
+Content-Length: 0
+
+
+
+2023/11/14 22:13:20.500000 10.0.0.2:5060 -> 10.0.0.1:5060
+SIP/2.0 180 Ringing
+Via: SIP/2.0/UDP 10.0.0.2:5060;branch=z9hG4bK119
+From: <sip:alice@10.0.0.1>;tag=111
+To: <sip:bob@10.0.0.2>;tag=222
+Call-ID: abc123@10.0.0.1
+CSeq: 1 INVITE
+Contact: <sip:x@10.0.0.2:5060>
+Content-Length: 0
+
+
+
+2023/11/14 22:13:21.000000 10.0.0.2:5060 -> 10.0.0.1:5060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP 10.0.0.2:5060;branch=z9hG4bK114
+From: <sip:alice@10.0.0.1>;tag=111
+To: <sip:bob@10.0.0.2>;tag=222
+Call-ID: abc123@10.0.0.1
+CSeq: 1 INVITE
+Contact: <sip:x@10.0.0.2:5060>
+Content-Type: application/sdp
+Content-Length: 146
+
+v=0
+o=- 1 1 IN IP4 10.0.0.2
+s=-
+c=IN IP4 10.0.0.2
+t=0 0
+m=audio 5000 RTP/AVP 0 101
+a=rtpmap:0 PCMU/8000
+a=rtpmap:101 telephone-event/8000
+
+
+2023/11/14 22:13:21.010000 10.0.0.1:5060 -> 10.0.0.2:5060
+ACK sip:bob@10.0.0.2 SIP/2.0
+Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK128
+From: <sip:alice@10.0.0.1>;tag=111
+To: <sip:bob@10.0.0.2>;tag=222
+Call-ID: abc123@10.0.0.1
+CSeq: 1 ACK
+Contact: <sip:x@10.0.0.1:5060>
+Content-Length: 0
+
+
+
+2023/11/14 22:13:25.000000 10.0.0.1:5060 -> 10.0.0.2:5060
+BYE sip:bob@10.0.0.2 SIP/2.0
+Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK228
+From: <sip:alice@10.0.0.1>;tag=111
+To: <sip:bob@10.0.0.2>;tag=222
+Call-ID: abc123@10.0.0.1
+CSeq: 2 BYE
+Contact: <sip:x@10.0.0.1:5060>
+Content-Length: 0
+
+
+
+2023/11/14 22:13:25.050000 10.0.0.2:5060 -> 10.0.0.1:5060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP 10.0.0.2:5060;branch=z9hG4bK214
+From: <sip:alice@10.0.0.1>;tag=111
+To: <sip:bob@10.0.0.2>;tag=222
+Call-ID: abc123@10.0.0.1
+CSeq: 2 BYE
+Contact: <sip:x@10.0.0.2:5060>
+Content-Length: 0
+
+
+

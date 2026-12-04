@@ -1,0 +1,200 @@
+##-----------------------------------------------------------------------------
+## sipgreprc - sipgrep configuration file
+##-----------------------------------------------------------------------------
+## This file stores sipgrep configuration and it's totally optional
+##
+
+##-----------------------------------------------------------------------------
+## Default mode when no subcommand is given on the command line:
+##   sn  - the sngrep interactive interface (default)
+##   cli - the classic grep-like sipgrep 2.x behaviour
+## An explicit "sipgrep sn ..." or "sipgrep cli ..." always overrides this.
+# set mode sn
+
+##-----------------------------------------------------------------------------
+## Call flow color grouping: request, cseq or callid
+# set colormode callid
+## Color theme: classic, modern, professional or simple (themes need 256
+## colors and use the terminal background)
+# set theme modern
+
+## Custom colors, on top of the theme: a palette number (0-255), a color
+## name (red, darkorange, default...) or #rrggbb (true color terminals)
+## theme.fg/theme.bg: text and background; theme.barfg: text of the title,
+## selection and help bars; theme.accent: the 8 text colors (black, red,
+## green, yellow, blue, magenta, cyan, white slots, comma separated, empty
+## keeps the theme color); theme.bar: the 8 bar background colors
+# set theme.fg 252
+# set theme.bg 234
+# set theme.barfg 255
+# set theme.accent 234,203,114,221,75,176,80,255
+# set theme.bar 234,131,65,136,61,96,31,250
+
+## Use default foreground and background colors of your terminal
+# set background default
+## Disable syntax highlighting
+# set syntax off
+## Or enable branch/tag highlighting
+# set syntax.tag on
+# set syntax.branch on
+
+##-----------------------------------------------------------------------------
+## Uncomment to configure packet count capture limit (can't be disabled)
+# set capture.limit 50000
+
+## Command run after a file is saved with F2 and after each rotation of the
+## -O file, to upload it (CloudShark, HTTP storage, scp...). %f is the file
+## path; without %f the path is added at the end
+# set capture.uploadcmd curl -sS -F file=@%f https://example.com/upload
+# set capture.uploadcmd scp %f archive:/srv/pcap/
+
+## Serve Prometheus metrics at http://host:port/metrics (same as --metrics).
+## A bare port listens on all addresses
+# set metrics.listen 127.0.0.1:9100
+
+## Default capture keyfile for TLS transport
+# set capture.keyfile /etc/ssl/key.pem
+
+## Set default capture device
+# use special keyword 'any', a device name 'eth0' or a comma-separated list like 'eth1,eth3'
+# set capture.device any
+
+## Set default dump file
+# set capture.outfile /tmp/last_capture.pcap
+
+## Rotate the dump file when it reaches this size (K, M or G, default unit M):
+## out.pcap is renamed out.1.pcap and a new out.pcap is started
+# set capture.outsize 100M
+## Number of rotated dump files kept (0 = all)
+# set capture.outfiles 10
+
+## Memory budget for the stored calls (K, M or G, default unit M). When the
+## SIP and RTP packets kept in memory pass it, the oldest finished calls are
+## removed first, then the oldest active ones (locked calls are kept).
+## Works together with capture.limit. Empty = no memory limit.
+# set capture.memlimit 512M
+
+## Set size of pcap capture buffer in MB (default: 2)
+# set capture.buffer 2
+
+## Uncomment to enable parsing of captured HEP3 packets
+# set capture.eep on
+
+## Uncomment to decode SIP inside IPsec ESP with NULL encryption (transport mode)
+# set capture.esp on
+
+##-----------------------------------------------------------------------------
+## Default path in save dialog
+# set savepath /tmp/sipgrep-captures
+
+##-----------------------------------------------------------------------------
+## Change default scrolling in call list and call flow
+# set cl.scrollstep 20
+# set cf.scrollstep 4
+## Disable exit prompt
+# set exitprompt off
+## Disable mouse support (restores terminal text selection without Shift)
+# set mouse off
+
+# Set default filter on startup
+# set filter.methods INVITE
+# Only display calls in any of these states on startup (comma separated)
+# set filter.callstates IN CALL,COMPLETED
+
+##-----------------------------------------------------------------------------
+## You can change the default number of columns in call list
+##
+## Set displayed columns in call list screen
+##    set cl.column{num} {field}
+##
+## You can optionally configure the column width using
+##    set cl.column{num}.width {num}
+##
+## Available columns fields are:
+##    - sipfrom
+##    - sipfromuser
+##    - sipto
+##    - siptouser
+##    - src
+##    - srchost
+##    - dst
+##    - dsthost
+##    - callid
+##    - xcallid
+##    - date
+##    - time
+##    - msgcnt
+##    - transport
+##    - state
+##    - convdur
+##    - totaldur
+##    - codec
+##    - attest    (STIR/SHAKEN attestation of the Identity header)
+##    - idorig    (STIR/SHAKEN originating number)
+##    - iddest    (STIR/SHAKEN destination numbers)
+##    - hdr:Name  (value of any SIP header, e.g. hdr:X-Tenant or
+##                 hdr:P-Asserted-Identity: first message that has it)
+##
+## Header columns can also be added in the column selection screen (F10,
+## Tab). Headers listed here are offered there even when not displayed:
+# set cl.headers X-Tenant,P-Asserted-Identity
+##
+## Examples:
+# set cl.column0 sipfrom
+# set cl.column0.width 30
+# set cl.column1 sipto
+# set cl.column2 msgcnt
+# set cl.column3 src
+# set cl.column4 dst
+# set cl.column4.width 22
+# set cl.column5 starting
+# set cl.column5.width 15
+# set cl.column6 state
+
+##-----------------------------------------------------------------------------
+## Default minimun size from Message payload in Call Flow panel
+# set cf.rawminwidth 40
+
+## Fixed raw preview size
+# set cf.rawfixedwidth 40
+
+## Set selected highlight mode in call flow (bold, reverse or reversebold)
+# set cf.highlight reverse
+
+## Show INVITEs sent inside a dialog (To header with tag) as RE-INVITE
+# set cf.reinvite on
+
+## Hide SIP over TCP/TLS/WS retransmissions (TCP level retransmissions)
+# set cf.hidetcpretrans on
+
+## Put all the addresses that share an alias in one column (ports are kept
+## apart). Example: two addresses of the same server
+# alias 10.0.0.10 pbx
+# alias 10.0.0.11 pbx
+# set cf.mergealias on
+
+## Show UTF-8 characters in messages (off: show cr.nonascii instead)
+# set cr.utf8 on
+
+##-----------------------------------------------------------------------------
+## Uncomment to display dialogs that does not start with a request method
+# set sip.noincomplete off
+
+##-----------------------------------------------------------------------------
+## Uncomment to define custom b_leg correlation header
+# set sip.xcid X-Call-ID|X-CID
+
+##-----------------------------------------------------------------------------
+## Keep only the given number of transactions (CSeq numbers) per dialog. The
+## first transaction is always kept; older ones are dropped. Useful for long
+## dialogs (keepalive OPTIONS, NOTIFY). 0 keeps all.
+# set sip.maxtransactions 50
+
+##-----------------------------------------------------------------------------
+## Don't parse RTP/RTCP packets (same as --no-rtp): less CPU on busy links,
+## no media in call flow.
+# set rtp.parse off
+
+## Match RTP/RTCP/T.38 to SDP by port when the addresses don't match, for
+## media through NAT or a DMZ (both SDP addresses differ from the real ones).
+# set rtp.portmatch on

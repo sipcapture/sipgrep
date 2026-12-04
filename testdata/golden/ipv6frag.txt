@@ -1,0 +1,654 @@
+2022/03/22 05:20:26.047902 [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+INVITE sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0
+From: sipp <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: mcr <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Contact: sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+Max-Forwards: 70
+Subject: Performance Test
+Supported: 100rel,precondition
+Route:  <sip:[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Record-Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+P-Served-User: "uas" <sip:08019200026@example.org>;sescase=orig
+P-Asserted-Identity: "uas"<sip:08019200026@example.org>
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Content-Type: application/sdp
+Content-Length:   655
+
+v=0
+o=user1 53655765 2353687637 IN IP6 [fd17:625c:f037:2:a00:27ff:feb9:1521]
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:1521
+t=0 0
+m=audio 15062 RTP/AVP 100 101 0 120 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:101 AMR-WB/16000
+a=fmtp:101 mode-set="0,1,2";octet-align=1
+a=rtpmap:110 AMR/8000
+a=fmtp:110 mode-set="0,1,2";octet-align=0
+a=rtpmap:111 AMR/8000
+a=fmtp:111 mode-set="0,1,2";octet-align=1
+a=rtpmap:0 PCMU/8000
+a=rtpmap:120 telephone-event/8000
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local none
+a=des:qos mandatory remote none
+a=curr:qos local none
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.048896 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 100 Trying
+CSeq: 1 INVITE
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+Content-Length: 0
+
+
+
+2022/03/22 05:20:26.267909 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060
+INVITE sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-f3b6705d5de367dfb415ff898550f9c2,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Contact: <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>
+Max-Forwards: 69
+Subject: Performance Test
+Supported: 100rel,precondition
+Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+P-Served-User: "uas" <sip:08019200026@example.org>;sescase=orig
+P-Asserted-Identity: "uas" <sip:08019200026@example.org>
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+X-Orig-Call-Record: TRUE
+Content-Type: application/sdp
+Content-Length: 629
+
+v=0
+o=user1 53655765 2353687637 IN IP6 fd17:625c:f037:2:a00:27ff:feb9:1521
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4334
+t=0 0
+m=audio 30002 RTP/AVP 100 101 120 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:101 AMR-WB/16000
+a=fmtp:101 mode-set="0,1,2";octet-align=1
+a=rtpmap:110 AMR/8000
+a=fmtp:110 mode-set="0,1,2";octet-align=0
+a=rtpmap:111 AMR/8000
+a=fmtp:111 mode-set="0,1,2";octet-align=1
+a=rtpmap:120 telephone-event/8000
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local none
+a=des:qos mandatory remote none
+a=curr:qos local none
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.370157 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 183 Session Progress
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-f3b6705d5de367dfb415ff898550f9c2,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Require: 100rel,precondition
+RSeq: 1
+P-Early-Media: inactive
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Type: application/sdp
+Content-Length:   274
+
+v=0
+o=user1 53655765 2353687637 IN IP6 [fd17:625c:f037:2:a00:27ff:feb9:4222]
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+t=0 0
+m=audio 25062 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+
+
+2022/03/22 05:20:26.370981 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 183 Session Progress
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Require: 100rel,precondition
+RSeq: 1
+P-Early-Media: inactive
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Type: application/sdp
+Content-Length: 272
+
+v=0
+o=user1 53655765 2353687637 IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4334
+t=0 0
+m=audio 30004 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+
+
+2022/03/22 05:20:26.371570 [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+PRACK sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-3
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+Max-Forwards: 70
+Route:  <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+RAck: 1 2 INVITE
+Content-Length: 0
+
+
+
+2022/03/22 05:20:26.372082 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060
+PRACK sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-5952bebef7026469e082e7a4c1d98825,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-3;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+Max-Forwards: 69
+Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+RAck: 1 2 INVITE
+Content-Length: 0
+
+
+
+2022/03/22 05:20:26.372434 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-5952bebef7026469e082e7a4c1d98825,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-3;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+
+
+
+2022/03/22 05:20:26.372887 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-3;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+Content-Length: 0
+
+
+
+2022/03/22 05:20:26.373192 [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+UPDATE sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-5
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Max-Forwards: 70
+Route:  <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+Content-Type: application/sdp
+Content-Length:   398
+
+v=0
+o=user1 53655765 2353687639 IN IP6 [fd17:625c:f037:2:a00:27ff:feb9:1521]
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:1521
+t=0 0
+m=audio 15062 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.373981 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060
+UPDATE sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-b8fad594c0b08ad5a6af031f6e3515c5,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-5;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Max-Forwards: 69
+Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+Content-Type: application/sdp
+Content-Length: 396
+
+v=0
+o=user1 53655765 2353687639 IN IP6 fd17:625c:f037:2:a00:27ff:feb9:1521
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4334
+t=0 0
+m=audio 30002 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.374342 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-b8fad594c0b08ad5a6af031f6e3515c5,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-5;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Content-Type: application/sdp
+Content-Length:   402
+
+v=0
+o=user1 53655765 2353687638 IN IP6 [fd17:625c:f037:2:a00:27ff:feb9:4222]
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+t=0 0
+m=audio 25062 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote sendrecv
+
+
+2022/03/22 05:20:26.374966 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-5;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Content-Type: application/sdp
+Content-Length: 400
+
+v=0
+o=user1 53655765 2353687638 IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4334
+t=0 0
+m=audio 30004 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote sendrecv
+
+
+2022/03/22 05:20:26.877424 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 183 Session Progress
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-f3b6705d5de367dfb415ff898550f9c2,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Require: 100rel,precondtion
+RSeq: 2
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Type: application/sdp
+Content-Length:   398
+
+v=0
+o=user1 53655765 2353687638 IN IP6 [fd17:625c:f037:2:a00:27ff:feb9:4222]
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+t=0 0
+m=audio 25062 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.881839 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 183 Session Progress
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Require: 100rel,precondtion
+RSeq: 2
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Type: application/sdp
+Content-Length: 396
+
+v=0
+o=user1 53655765 2353687638 IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4334
+t=0 0
+m=audio 30004 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.882205 [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+PRACK sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-8
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+Contact: sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+Max-Forwards: 70
+Route:  <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+RAck: 2 1 INVITE
+Content-Length: 0
+
+
+
+2022/03/22 05:20:26.883260 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060
+PRACK sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-848e3adf6ca17e995a1b555c0f927d63,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-8;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+Contact: <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>
+Max-Forwards: 69
+Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+RAck: 2 1 INVITE
+Content-Length: 0
+
+
+
+2022/03/22 05:20:26.883641 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-848e3adf6ca17e995a1b555c0f927d63,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-8;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+
+
+
+2022/03/22 05:20:26.884232 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-8;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 PRACK
+Content-Length: 0
+
+
+
+2022/03/22 05:20:26.884544 [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+UPDATE sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-10
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Max-Forwards: 70
+Route:  <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Require: precondition
+Subject: Performance Test
+Content-Type: application/sdp
+Content-Length:   398
+
+v=0
+o=user1 53655765 2353687637 IN IP6 [fd17:625c:f037:2:a00:27ff:feb9:1521]
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:1521
+t=0 0
+m=audio 15062 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.885227 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060
+UPDATE sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-db2b774d20cc03da0a52fd8ce24968f1,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-10;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Max-Forwards: 69
+Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Require: precondition
+Subject: Performance Test
+Content-Type: application/sdp
+Content-Length: 396
+
+v=0
+o=user1 53655765 2353687637 IN IP6 fd17:625c:f037:2:a00:27ff:feb9:1521
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4334
+t=0 0
+m=audio 30002 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote none
+
+
+2022/03/22 05:20:26.885575 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-db2b774d20cc03da0a52fd8ce24968f1,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-10;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Content-Type: application/sdp
+Content-Type: application/sdp
+Content-Length:   402
+
+v=0
+o=user1 53655765 2353687639 IN IP6 [fd17:625c:f037:2:a00:27ff:feb9:4222]
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+t=0 0
+m=audio 25062 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote sendrecv
+
+
+2022/03/22 05:20:26.887494 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-10;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 3 UPDATE
+Content-Type: application/sdp
+Content-Length: 400
+
+v=0
+o=user1 53655765 2353687639 IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4222
+s=-
+c=IN IP6 fd17:625c:f037:2:a00:27ff:feb9:4334
+t=0 0
+m=audio 30004 RTP/AVP 100 121
+a=rtpmap:100 AMR-WB/16000
+a=fmtp:100 mode-set="0,1,2";octet-align=0
+a=rtpmap:121 telephone-event/16000
+a=des:qos mandatory local sendrecv
+a=des:qos mandatory remote sendrecv
+a=curr:qos local sendrecv
+a=curr:qos remote sendrecv
+
+
+2022/03/22 05:20:29.887808 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-f3b6705d5de367dfb415ff898550f9c2,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Length: 0
+
+
+
+2022/03/22 05:20:30.389780 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-f3b6705d5de367dfb415ff898550f9c2,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0271847;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Length: 0
+
+
+
+2022/03/22 05:20:30.652472 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-0;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 INVITE
+Allow: INVITE,PRACK,CANCEL,BYE,UPDATE
+Record-Route: <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Length: 0
+
+
+
+2022/03/22 05:20:30.652876 [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+ACK sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-13
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 ACK
+Contact: sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+Max-Forwards: 70
+Route:  <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+Content-Length: 0
+
+
+
+2022/03/22 05:20:30.658797 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060
+ACK sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-806649e0adce581a35218e4b1baa416d,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-13;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 1 ACK
+Contact: <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>
+Max-Forwards: 69
+Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+Content-Length: 0
+
+
+
+2022/03/22 05:23:10.655733 [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+BYE sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-15
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 BYE
+Contact: sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+Max-Forwards: 70
+Route:  <sip:origzFtdcRtHHqyuowAT@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;lr>,<sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+Content-Length: 0
+
+
+
+2022/03/22 05:23:10.660239 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060
+BYE sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP SIP/2.0
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-875833642fa62c3f863167cfcbb74dff,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-15;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 BYE
+Contact: <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>
+Max-Forwards: 69
+Route: <sip:08019200028@[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;lr>
+Subject: Performance Test
+Content-Length: 0
+
+
+
+2022/03/22 05:23:10.660691 [fd17:625c:f037:2:a00:27ff:feb9:4222]:25060 -> [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062;branch=z9hG4bK-333138-875833642fa62c3f863167cfcbb74dff,SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-15;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 BYE
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Length: 0
+
+
+
+2022/03/22 05:23:10.661924 [fd17:625c:f037:2:a00:27ff:feb9:3519]:5062 -> [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP [fd17:625c:f037:2:a00:27ff:feb9:1521]:15060;branch=z9hG4bK-397430-71846-15;received=fd17:625c:f037:2:a00:27ff:feb9:1521
+From: "sipp" <sip:sipp@[fd17:625c:f037:2:a00:27ff:feb9:1521]:15060>;tag=397430SIPpTag0071846
+To: "mcr" <sip:mcr@[fd17:625c:f037:2:a00:27ff:feb9:3519]:5062>;tag=1632476SIPpTag0171847
+Call-ID: 71846-1647924829-397430@fd17:625c:f037:2:a00:27ff:feb9:1521
+CSeq: 2 BYE
+Contact: <sip:[fd17:625c:f037:2:a00:27ff:feb9:4222]:25060;transport=UDP>
+Content-Length: 0
+
+
+

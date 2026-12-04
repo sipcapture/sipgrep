@@ -1,0 +1,356 @@
+.\" sipgrep - SIP messages flow viewer
+.\" (C) Homer Project 2014-2026, GPLv3+. Based on sngrep by Irontec S.L.
+.TH SIPGREP 1 "December 2026" "sipgrep 3" "User Commands"
+.SH NAME
+sipgrep \- capture, display and troubleshoot SIP signaling
+.SH SYNOPSIS
+.B sipgrep
+.RB [ sn ]
+.RI [ options ]
+.RI [ "match expression" ]
+.RI [ "bpf filter" ]
+.br
+.B sipgrep cli
+.RI [ options ]
+.RI [ "match expression" ]
+.RI [ "bpf filter" ]
+.SH DESCRIPTION
+.B sipgrep
+captures SIP messages from network devices, pcap and pcapng files or HEP/EEP
+listeners, groups them into dialogs and shows them. It has two modes:
+.TP
+.B sn
+an interactive terminal interface compatible with
+.BR sngrep :
+call list, call flow diagrams, raw messages, message diff, filters, RTP
+stream analysis, TLS decryption and pcap export. This is the default.
+.TP
+.B cli
+the classic headless grep of sipgrep 2.x: matched messages are printed as
+they are captured, with dialog following, CDR reports and statistics.
+.PP
+Without a mode,
+.B sipgrep
+starts the mode named by the
+.B mode
+setting of the configuration file
+.RB ( "set mode sn"
+or
+.BR "set mode cli" ;
+default
+.BR sn ).
+.PP
+The
+.I match expression
+is a regular expression (Go RE2 syntax) searched in the SIP payload. The
+.I bpf filter
+selects packets as in
+.BR tcpdump (1).
+.SH "SN MODE OPTIONS"
+.TP
+.BR \-h ", " \-\-help
+Print the usage and exit.
+.TP
+.BR \-V ", " \-\-version
+Print the version and the compiled capture support and exit.
+.TP
+.BR \-d ", " \-\-device " \fIdev\fR[,\fIdev\fR...]"
+Capture on these devices.
+.B any
+captures on all devices.
+.TP
+.BR \-I ", " \-\-input " \fIfile\fR"
+Read a pcap, pcapng or gzip compressed capture file
+.RB ( \- " for standard input)."
+May be repeated.
+.TP
+.BR \-O ", " \-\-output " \fIfile\fR"
+Also write the captured packets to a pcap file.
+.TP
+.BI \-\-output\-size " size"
+Rotate the
+.B \-O
+file when it reaches this size (suffix K, M or G; default M).
+.TP
+.BI \-\-output\-files " n"
+Keep only the last
+.I n
+rotated
+.B \-O
+files.
+.TP
+.BR \-B ", " \-\-buffer " \fIMB\fR"
+Capture buffer size in megabytes (default 2).
+.TP
+.BR \-c ", " \-\-calls
+Only show dialogs starting with an INVITE.
+.TP
+.BR \-r ", " \-\-rtp
+Keep RTP packet payloads (for saving them with the SIP messages).
+.TP
+.B \-\-no\-rtp
+Do not parse RTP and RTCP.
+.TP
+.BR \-t ", " \-\-telephone\-event
+Parse RFC 4733 telephone-event (DTMF) RTP packets.
+.TP
+.BR \-m ", " \-\-media\-only
+Inspect RTP streams without SIP or SDP (media inspector).
+.TP
+.BR \-e ", " \-\-rtpengine " \fIhost:port\fR"
+RTPengine NG control address for the media inspector.
+.TP
+.BR \-P ", " \-\-esp
+Decode SIP inside IPsec ESP with NULL encryption.
+.TP
+.BR \-l ", " \-\-limit " \fIn\fR"
+Keep at most
+.I n
+dialogs.
+.TP
+.BR \-R ", " \-\-rotate
+When the limit is reached, drop the oldest dialogs instead of stopping.
+.TP
+.BR \-i ", " \-\-icase
+Make the match expression case insensitive.
+.TP
+.BR \-v ", " \-\-invert
+Invert the match expression.
+.TP
+.BR \-N ", " \-\-no\-interface
+Capture without the interface.
+.TP
+.BR \-q ", " \-\-quiet
+With
+.BR \-N ,
+do not print the captured dialogs count.
+.TP
+.BR \-T ", " \-\-text " \fIfile\fR"
+Write the captured messages as text.
+.TP
+.B \-\-text\-sort
+Write the
+.B \-T
+messages in capture time order instead of grouped by dialog.
+.TP
+.BR \-k ", " \-\-keyfile " \fIfile\fR"
+RSA private key (PEM) to decrypt SIP over TLS with RSA key exchange.
+.TP
+.BI \-\-keylog " file"
+TLS key log file (NSS SSLKEYLOGFILE format) to decrypt TLS 1.0 to 1.3,
+including (EC)DHE key exchanges. The file may not exist yet and is read
+again as it grows.
+.TP
+.BR \-H ", " \-\-eep\-send " \fIproto\fR:\fIhost\fR:\fIport\fR"
+Send the captured packets as HEP/EEP to a Homer server
+.RB ( udp " or " tcp ).
+.TP
+.BR \-L ", " \-\-eep\-listen " \fIproto\fR:\fIhost\fR:\fIport\fR"
+Receive HEP/EEP packets.
+.TP
+.BR \-E ", " \-\-eep\-parse
+Decode HEP/EEP packets found in the captured traffic.
+.TP
+.BR \-f ", " \-\-config " \fIfile\fR"
+Read this configuration file too.
+.TP
+.BR \-F ", " \-\-no\-config
+Do not read the default configuration files.
+.TP
+.BR \-D ", " \-\-dump\-config
+Print the active configuration and exit.
+.SH "CLI MODE OPTIONS"
+.TP
+.BI \-I " file"
+Read packets from a capture file (repeatable).
+.TP
+.BI \-O " file"
+Write matched packets to a pcap file.
+.TP
+.BI \-d " dev"
+Capture on this device (default
+.BR any ).
+.TP
+.BI \-P " range"
+SIP port range (default 5060-5061).
+.TP
+.B \-i
+Ignore case.
+.TP
+.B \-v
+Invert the match.
+.TP
+.B \-w
+Match the expression as a word.
+.TP
+.B \-M
+Single line matching (by default
+.B .
+matches across lines).
+.TP
+.B \-m
+Do not follow dialogs: match each message on its own.
+.TP
+.BI \-f " user"
+.TQ
+.BI \-t " user"
+.TQ
+.BI \-c " user"
+Only messages whose From, To or Contact header contains
+.IR user .
+.TP
+.B \-C
+No colours.
+.TP
+.BI \-n " num"
+Stop after
+.I num
+matched packets.
+.TP
+.BI \-A " num"
+Also print
+.I num
+packets after a match.
+.TP
+.BI \-s " snaplen"
+.TQ
+.BI \-S " limitlen"
+Capture length, and length of the printed messages.
+.TP
+.B \-T
+Print the time since the previous match instead of the absolute time.
+.TP
+.B \-N
+Show the transport protocol.
+.TP
+.B \-G
+Print a dialog report (CDR) when each dialog ends, instead of the
+messages.
+.TP
+.B \-g
+Do not remove finished dialogs while capturing.
+.TP
+.BI \-z " seconds"
+Print request and response counts as CSV every
+.I seconds
+seconds.
+.TP
+.BR \-q " duration:\fIsec\fR|filesize:\fIkb\fR"
+Stop after this time, or when the
+.B \-O
+file reaches this size.
+.TP
+.BR \-Q " duration:\fIsec\fR|filesize:\fIkb\fR"
+Start a new
+.B \-O
+file after this time or size.
+.TP
+.B \-D
+Replay capture files with their recorded timing.
+.TP
+.BI \-F " file"
+Read the BPF filter from a file.
+.TP
+.BI \-H " url"
+.TQ
+.BI \-L " url"
+Send or receive HEP, as in sn mode.
+.TP
+.B \-J
+.TQ
+.BI \-j " user-agent"
+Answer hosts that scan this machine with the SipVicious
+.B friendly-scanner
+User-Agent (or the given one) with the message that asks SipVicious to stop.
+.TP
+.B \-e
+Also show packets with an empty payload.
+.TP
+.B \-x
+Do not report packets that can't be parsed.
+.TP
+.B \-a \-R \-l \-p
+Accepted for compatibility with sipgrep 2.x and ignored.
+.SH KEYS
+In the call list:
+.B Enter
+call flow,
+.B F2
+save,
+.B F3
+display filter,
+.B F4
+extended call flow,
+.B F5
+clear,
+.B F6
+media inspector,
+.B F7
+filter options,
+.B F8
+settings,
+.B F10
+columns,
+.B R
+raw messages,
+.B Space
+select,
+.B i
+statistics,
+.B p
+pause,
+.B q
+quit.
+.B F1
+or
+.B h
+shows the keys of the current window. Keys can be changed with
+.B bind
+lines in the configuration file.
+.SH FILES
+.TP
+.IR /etc/sipgreprc ", " /usr/local/etc/sipgreprc
+System configuration.
+.TP
+.I ~/.sipgreprc
+User configuration, also written by the settings window.
+.TP
+.IR /etc/sngreprc ", " ~/.sngreprc
+Read for compatibility with sngrep.
+.SH ENVIRONMENT
+.TP
+.B SIPGREPRC
+User configuration file instead of
+.IR ~/.sipgreprc .
+.TP
+.B SNGREPRC
+Used when
+.B SIPGREPRC
+is not set.
+.SH EXAMPLES
+.TP
+.B sipgrep \-d eth0 port 5060
+Interactive capture on eth0.
+.TP
+.B sipgrep \-I capture.pcap \-\-keylog keys.log
+Open a capture and decrypt SIP over TLS.
+.TP
+.B sipgrep \-N \-q \-I in.pcap \-T out.txt
+Convert a capture to text.
+.TP
+.B sipgrep cli \-d eth0 \-i \-f alice
+Print the messages from alice as they arrive.
+.TP
+.B sipgrep cli \-I capture.pcap \-G
+Print a CDR report of every dialog.
+.SH "EXIT STATUS"
+0 on success, 1 on a usage or capture error.
+.SH "SEE ALSO"
+.BR sngrep (8),
+.BR tcpdump (1),
+.BR pcap\-filter (7)
+.PP
+https://github.com/sipcapture/sipgrep
+.SH AUTHORS
+Homer Project (sipcapture). Based on sngrep by Ivan Alonso (Kaian) and
+Irontec S.L.

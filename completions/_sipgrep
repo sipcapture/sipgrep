@@ -1,0 +1,78 @@
+#compdef sipgrep
+# zsh completion for sipgrep 3 (sn and cli modes)
+
+_sipgrep_devices() {
+  local -a devs
+  devs=(any ${(f)"$(ls /sys/class/net 2>/dev/null || ifconfig -l 2>/dev/null | tr ' ' '\n')"})
+  _describe device devs
+}
+
+_sipgrep_sn() {
+  _arguments -s -S \
+    '(- *)'{-h,--help}'[usage]' \
+    '(- *)'{-V,--version}'[version information]' \
+    '*'{-d+,--device=}'[capture device]:device:_sipgrep_devices' \
+    '*'{-I+,--input=}'[read a capture file]:file:_files' \
+    {-O+,--output=}'[write a pcap file]:file:_files' \
+    {-B+,--buffer=}'[capture buffer in MB]:MB' \
+    {-c,--calls}'[only dialogs starting with INVITE]' \
+    {-r,--rtp}'[keep RTP payloads]' \
+    {-m,--media-only}'[RTP media inspector]' \
+    {-e+,--rtpengine=}'[RTPengine NG address]:host\:port' \
+    {-P,--esp}'[decode SIP in ESP NULL]' \
+    {-l+,--limit=}'[dialog limit]:dialogs' \
+    {-i,--icase}'[case insensitive match]' \
+    {-v,--invert}'[invert match]' \
+    {-N,--no-interface}'[no interface]' \
+    {-q,--quiet}'[quiet with -N]' \
+    {-D,--dump-config}'[print configuration]' \
+    {-f+,--config=}'[configuration file]:file:_files' \
+    {-F,--no-config}'[no default configuration]' \
+    {-T+,--text=}'[text dump file]:file:_files' \
+    {-R,--rotate}'[rotate dialogs at the limit]' \
+    {-t,--telephone-event}'[parse RTP telephone events]' \
+    {-H+,--eep-send=}'[send HEP]:url:(udp\: tcp\:)' \
+    {-L+,--eep-listen=}'[listen for HEP]:url:(udp\: tcp\:)' \
+    {-E,--eep-parse}'[decode HEP in captured traffic]' \
+    {-k+,--keyfile=}'[RSA private key for TLS]:file:_files' \
+    '--keylog=[TLS key log file]:file:_files' \
+    "--no-rtp[don't parse RTP]" \
+    '--output-size=[rotate -O at this size]:size' \
+    '--output-files=[keep this many -O files]:files' \
+    '--text-sort[-T in time order]' \
+    '*:match expression or BPF filter:'
+}
+
+_sipgrep_cli() {
+  _arguments -s -S \
+    '(- *)-h[usage]' '(- *)-V[version]' \
+    '*-I+[read a capture file]:file:_files' '-O+[write matched packets]:file:_files' \
+    '-F+[BPF filter file]:file:_files' '-d+[capture device]:device:_sipgrep_devices' \
+    '-i[ignore case]' '-v[invert match]' '-w[word match]' '-M[single-line match]' \
+    "-m[don't follow dialogs]" '-f+[From user]:user' '-t+[To user]:user' '-c+[Contact user]:user' \
+    '-C[no colours]' '-n+[stop after num packets]:num' '-A+[packets after a match]:num' \
+    '-s+[snap length]:bytes' '-S+[printed length]:bytes' '-T[delta timestamps]' '-N[show protocol]' \
+    '-G[dialog report]' "-g[don't clean up dialogs]" '-z+[statistics every N seconds]:seconds' \
+    '-q+[auto stop]:condition:(duration\: filesize\:)' '-Q+[split -O]:condition:(duration\: filesize\:)' \
+    '-D[replay with timing]' '-P+[SIP port range]:range' \
+    '-H+[send HEP]:url:(udp\: tcp\:)' '-L+[listen for HEP]:url:(udp\: tcp\:)' \
+    '-J[stop friendly-scanner]' '-j+[stop scanners with this User-Agent]:user agent' \
+    '-e[show empty packets]' "-x[don't report bad packets]" \
+    '-a[ignored]' '-R[ignored]' '-l[ignored]' '-p[ignored]' \
+    '*:match expression or BPF filter:'
+}
+
+_sipgrep() {
+  if (( CURRENT > 2 )) && [[ $words[2] == cli ]]; then
+    shift words; (( CURRENT-- )); _sipgrep_cli
+  elif (( CURRENT > 2 )) && [[ $words[2] == sn ]]; then
+    shift words; (( CURRENT-- )); _sipgrep_sn
+  elif (( CURRENT == 2 )) && [[ $PREFIX != -* ]]; then
+    local -a modes=('sn:interactive sngrep interface (default)' 'cli:classic grep-like sipgrep 2.x')
+    _describe mode modes
+  else
+    _sipgrep_sn
+  fi
+}
+
+_sipgrep "$@"

@@ -1,0 +1,226 @@
+name: go
+
+# Pull requests run only the "test" job. The other platforms, the cross
+# builds and the static binaries run on pushes to master (and the old 3.0 branch) and on a release.
+on:
+  push:
+    branches: ["master", "3.0"]
+  pull_request:
+    branches: ["master", "3.0"]
+  # Publishing a release or pre-release whose tag starts with 3. (3.0.1,
+  # v3.1.0, 3.1.0-rc1) builds the deb/rpm packages and attaches them and the
+  # static binaries to that release.
+  release:
+    types: [published]
+
+env:
+  IS_RELEASE: ${{ github.event_name == 'release' && (startsWith(github.event.release.tag_name, '3.') || startsWith(github.event.release.tag_name, 'v3.')) }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: sudo apt-get update && sudo apt-get install -y libpcap-dev
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet -composites=false ./...
+      - run: go vet -composites=false -tags libpcap ./...
+      # the man page and the shell completions parse
+      - run: sudo apt-get install -y zsh fish groff-base
+      - run: groff -man -ww -z docs/sipgrep.1
+      - run: bash -n completions/sipgrep.bash && zsh -n completions/_sipgrep && fish -n completions/sipgrep.fish
+      # default build (AF_PACKET, pure Go filters) and the libpcap build
+      - run: go test -race ./...
+      - run: go test -race -tags libpcap ./...
+      - run: CGO_ENABLED=0 go build ./cmd/sipgrep
+      # known vulnerabilities in the code paths we call
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      # the pure Go filter compiler against libpcap's, and live capture
+      # with AF_PACKET on the loopback device (needs root)
+      - run: go test -tags pcapcompare ./internal/pcapfilter/
+      - run: |
+          go test -c -o capture.test ./internal/capture/
+          sudo ./capture.test -test.run 'AFPacket|RingLayout' -test.v
+
+  # capture with /dev/bpf on macOS (default) and with libpcap; the
+  # loopback and "any" tests need root
+  macos:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: go test ./internal/capture/ ./internal/pcapfilter/
+      - run: go test -tags libpcap ./internal/capture/ ./internal/pcapfilter/
+      - run: |
+          go test -c -o capture.test ./internal/capture/
+          sudo ./capture.test -test.run 'BPF' -test.v
+
+  # every platform of "make cross" must build (without cgo)
+  cross:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: make -j4 cross
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sipgrep-cross
+          path: dist/*
+
+  # Windows: the tests, and the released .exe of the cross job, which
+  # captures with Npcap loaded at run time. Npcap is not installed here (its
+  # free edition has no unattended installer and may not be redistributed),
+  # so the live capture tests skip and the binary must say Npcap is missing.
+  windows:
+    if: github.event_name != 'pull_request'
+    needs: [cross]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # golden files are compared byte for byte
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: go vet -composites=false ./...
+      - run: go test ./...
+      - run: go test -v -run 'Npcap|FindDevice' ./internal/capture/
+      - uses: actions/download-artifact@v4
+        with:
+          name: sipgrep-cross
+          path: dist
+      - name: check the release binaries
+        run: |
+          for a in amd64 386; do
+            exe=dist/sipgrep-windows-$a.exe
+            $exe -V
+            $exe -V | grep -q 'Npcap live capture support (Npcap not installed'
+            $exe -F -N -q -I testdata/aaa.pcap -T out.txt
+            cmp out.txt testdata/golden/aaa.txt
+            # a capture filter of a file, compiled without Npcap
+            $exe -F -N -q -I testdata/aaa.pcap -T out2.txt . udp
+            cmp out2.txt testdata/golden/aaa.txt
+            $exe -F -N -q -I testdata/aaa.pcap -T out2.txt . udp port 1
+            ! test -s out2.txt
+            ! $exe -F -N -q -d any -T out3.txt 2> err.txt
+            cat err.txt
+            grep -q 'Npcap is not installed' err.txt
+          done
+
+  # the static build with libpcap from source still works (not released)
+  static-libpcap:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: sudo apt-get update && sudo apt-get install -y flex bison autoconf
+      - run: scripts/build-static.sh sipgrep-libpcap
+      - run: |
+          ! ldd sipgrep-libpcap
+          ./sipgrep-libpcap -V | grep -q 'libpcap live capture'
+
+  # release binaries: the default build, static, no cgo
+  static:
+    if: github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: make BIN=dist/sipgrep-linux-${{ matrix.arch }}
+      - name: check the binary is static and works
+        run: |
+          ! ldd dist/sipgrep-linux-${{ matrix.arch }}
+          dist/sipgrep-linux-${{ matrix.arch }} -V | grep -q 'AF_PACKET live capture'
+          dist/sipgrep-linux-${{ matrix.arch }} -V
+          dist/sipgrep-linux-${{ matrix.arch }} -F -N -q -I testdata/aaa.pcap -T out.txt
+          cmp out.txt testdata/golden/aaa.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sipgrep-linux-${{ matrix.arch }}
+          path: dist/sipgrep-linux-${{ matrix.arch }}
+      # deb/rpm from the same static binary, only for a 3.x release. Tag
+      # 3.0.1 or v3.0.1 gives 3.0.1-1; a "-" becomes "~", so 3.0.1-rc1 gives
+      # 3.0.1~rc1-1, which sorts below 3.0.1.
+      - name: build deb and rpm
+        if: env.IS_RELEASE == 'true'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sudo apt-get install -y rpm
+          V=${TAG#v}
+          export VERSION=$(echo "$V" | tr - '~') RELEASE=1
+          scripts/build-packages.sh dist/sipgrep-linux-${{ matrix.arch }} ${{ matrix.arch }} packages
+      - name: check the packages install and work
+        if: env.IS_RELEASE == 'true'
+        run: |
+          sudo dpkg -i packages/*.deb
+          sipgrep -V
+          dpkg -L sipgrep | grep -qx /usr/bin/sipgrep
+          dpkg -L sipgrep | grep -qx /usr/share/man/man1/sipgrep.1.gz
+          dpkg -L sipgrep | grep -qx /usr/share/bash-completion/completions/sipgrep
+          sudo dpkg -r sipgrep
+          rpm -qip packages/*.rpm
+          rpm -qlp packages/*.rpm | grep -qx /usr/bin/sipgrep
+      - uses: actions/upload-artifact@v4
+        if: env.IS_RELEASE == 'true'
+        with:
+          name: sipgrep-packages-${{ matrix.arch }}
+          path: packages/*
+
+  release:
+    if: github.event_name == 'release' && (startsWith(github.event.release.tag_name, '3.') || startsWith(github.event.release.tag_name, 'v3.'))
+    # cross is needed too: the release takes every artifact of the run, so
+    # without it the cross binaries would be attached only when cross
+    # happened to finish first (its linux-amd64/arm64 are the same build as
+    # static's)
+    needs: [test, static, cross, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      # Checksums of every attached file and an SPDX SBOM of the Go modules
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: anchore/sbom-action@v0
+        with:
+          path: src
+          format: spdx-json
+          output-file: dist/sipgrep-${{ github.event.release.tag_name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      # Adds the files to the published release; its name, notes and
+      # pre-release flag are left as they are.
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          files: dist/*
