@@ -97,7 +97,7 @@ jobs:
       - run: go vet -composites=false ./...
       - run: go test ./...
       - run: go test -v -run 'Npcap|FindDevice' ./internal/capture/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: sipgrep-cross
           path: dist
@@ -202,7 +202,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
