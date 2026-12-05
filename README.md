@@ -6,19 +6,19 @@ over IP networks.
 Version 3.0 is a **fusion of two tools, rewritten in Go as one**: the classic
 grep-like **sipgrep** and **[sngrep](https://github.com/irontec/sngrep)**.
 These two SIP tools, with a shared ancestry, are reunited here as equals in a
-single static binary — neither bolted onto the other. You pick the face you
+single static binary - neither bolted onto the other. You pick the face you
 want with a subcommand:
 
-- `sipgrep cli <options>` — the classic headless, line-oriented SIP **grep**:
+- `sipgrep cli <options>` - the classic headless, line-oriented SIP **grep**:
   regex match expressions, From/To/Contact filters, colourised output,
   dialog/CDR reports, statistics and HEP duplication.
-- `sipgrep sn <options>` — the full interactive **sngrep** experience by Ivan
+- `sipgrep sn <options>` - the full interactive **sngrep** experience by Ivan
   Alonso (Kaian) and Irontec S.L.: call list, call flow diagrams, raw
   messages, message diff, filters, RTP stream analysis, HEP/EEP, TLS
   decryption and pcap export.
 
 Both lineages are first-class: everything sngrep does and everything the old
-sipgrep did lives in the same 3.0 binary — you just choose the mode. When no
+sipgrep did lives in the same 3.0 binary - you just choose the mode. When no
 subcommand is given, the mode comes from the `mode` setting in the config
 file (`set mode sn` or `set mode cli`); it defaults to `sn`, so out of the
 box plain `sipgrep ...` opens the sngrep interface and existing 3.0 commands
