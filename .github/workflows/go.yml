@@ -220,7 +220,7 @@ jobs:
       - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
       # Adds the files to the published release; its name, notes and
       # pre-release flag are left as they are.
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.release.tag_name }}
           files: dist/*
