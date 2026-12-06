@@ -26,7 +26,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,7 +75,7 @@ var eep struct {
 	host     string
 	port     string
 	password string
-	captID   int
+	captID   uint32
 	tcp      bool
 	sending  atomic.Bool
 	// conn is nil while a lost TCP connection is dialed again
@@ -98,7 +100,11 @@ func EEPInit() error {
 		eep.host = setting.Value(setting.EEPSendAddr)
 		eep.port = setting.Value(setting.EEPSendPort)
 		eep.password = setting.Value(setting.EEPSendPass)
-		eep.captID = setting.IntValue(setting.EEPSendID)
+		id, err := parseCaptID(setting.Value(setting.EEPSendID), eep.version)
+		if err != nil {
+			return err
+		}
+		eep.captID = id
 		eep.tcp = setting.HasValue(setting.EEPSendProto, "tcp")
 		if eep.tcp && eep.version != 3 {
 			return errors.New("EEP client: TCP send requires HEP version 3")
@@ -599,12 +605,34 @@ func eepSend(pkt *packet.Packet) {
 	}
 	switch eep.version {
 	case 2:
-		_ = eepSendBytes(EncodeHEPv2(pkt, uint16(eep.captID)))
+		id := eep.captID
+		if id > math.MaxUint16 {
+			return
+		}
+		_ = eepSendBytes(EncodeHEPv2(pkt, uint16(id)))
 	case 3:
-		if b := EncodeHEPv3(pkt, uint32(eep.captID), eep.password); b != nil {
+		if b := EncodeHEPv3(pkt, eep.captID, eep.password); b != nil {
 			_ = eepSendBytes(b)
 		}
 	}
+}
+
+// parseCaptID reads the HEP capture id. HEPv2 stores it in 16 bits and
+// HEPv3 in 32; a value that does not fit is rejected instead of wrapped.
+func parseCaptID(s string, version int) (uint32, error) {
+	s = strings.TrimSpace(s)
+	if version == 2 {
+		n, err := strconv.ParseUint(s, 10, 16)
+		if err != nil {
+			return 0, errors.New("EEP client: HEPv2 capture id must be an integer between 0 and 65535")
+		}
+		return uint32(n), nil
+	}
+	n, err := strconv.ParseUint(s, 10, 32)
+	if err != nil {
+		return 0, errors.New("EEP client: capture id must be an integer between 0 and 4294967295")
+	}
+	return uint32(n), nil
 }
 
 // EncodeHEPv2 encodes a packet as HEPv2
