@@ -92,7 +92,7 @@ func AddressFromString(ipport string) Address {
 	if i <= 0 {
 		return ret
 	}
-	port, err := strconv.Atoi(ipport[i+1:])
+	port, err := strconv.ParseUint(ipport[i+1:], 10, 16)
 	if err != nil {
 		return ret
 	}

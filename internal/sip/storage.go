@@ -466,8 +466,11 @@ func (l *CallList) getMsgReqResp(msg *Msg, payload string) int {
 		}
 	}
 	if v, ok := submatch(l.regCSeq, payload, 1); ok {
-		n, _ := strconv.ParseUint(v, 10, 64)
-		msg.CSeq = uint32(n)
+		// CSeq is a 32-bit unsigned integer (RFC 3261). A value that does
+		// not fit is left unset rather than wrapped into another sequence.
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+			msg.CSeq = uint32(n)
+		}
 	}
 	if m := l.regResponse.FindStringSubmatch(payload); m != nil {
 		if len(m[1]) >= AttrMaxLen {
@@ -511,20 +514,37 @@ func parseMsgPayload(msg *Msg, payload string) {
 	}
 }
 
-// leading unsigned integer like sscanf %u (returns ok=false if no digits)
-func scanUint(s string) (uint64, bool) {
+// leadingDigits returns the leading decimal digits of s (sscanf %u).
+func leadingDigits(s string) string {
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
 	}
-	if i == 0 {
+	return s[:i]
+}
+
+func scanUint32(s string) (uint32, bool) {
+	d := leadingDigits(s)
+	if d == "" {
 		return 0, false
 	}
-	n, err := strconv.ParseUint(s[:i], 10, 64)
+	n, err := strconv.ParseUint(d, 10, 32)
 	if err != nil {
 		return 0, false
 	}
-	return n, true
+	return uint32(n), true
+}
+
+func scanUint16(s string) (uint16, bool) {
+	d := leadingDigits(s)
+	if d == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(d, 10, 16)
+	if err != nil {
+		return 0, false
+	}
+	return uint16(n), true
 }
 
 // mediaLine is a parsed SDP m= line
@@ -566,11 +586,11 @@ func parseMediaLine(line string) (mediaLine, bool) {
 	if !(strings.HasPrefix(proto, "RTP/") || strings.HasPrefix(proto, "UDP/")) || len(proto) <= 4 {
 		return ml, false
 	}
-	fmtc, ok := scanUint(f[3])
+	fmtc, ok := scanUint32(f[3])
 	if !ok {
 		return ml, false
 	}
-	ml.fmtCode = uint32(fmtc)
+	ml.fmtCode = fmtc
 	return ml, true
 }
 
@@ -653,11 +673,11 @@ func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
 				break
 			}
 			rest := line[9:]
-			code, ok := scanUint(rest)
+			code, ok := scanUint32(rest)
 			if !ok {
 				break
 			}
-			rest = strings.TrimLeft(rest[len(strconv.FormatUint(code, 10)):], " \t")
+			rest = strings.TrimLeft(rest[len(strconv.FormatUint(uint64(code), 10)):], " \t")
 			// sscanf %29[^ ] needs at least one char
 			if i := strings.IndexByte(rest, ' '); i >= 0 {
 				rest = rest[:i]
@@ -668,14 +688,14 @@ func (l *CallList) parseMsgMedia(msg *Msg, payload string) {
 			if len(rest) > 29 {
 				rest = rest[:29]
 			}
-			media.AddFormat(uint32(code), rest)
+			media.AddFormat(code, rest)
 		case strings.HasPrefix(line, "a=crypto:") && media != nil:
 			if c := parseCrypto(line[9:]); c != nil {
 				media.Crypto = append(media.Crypto, c)
 			}
 		case strings.HasPrefix(line, "a=rtcp:") && rtcpStream != nil:
-			if p, ok := scanUint(line[7:]); ok {
-				rtcpStream.Dst.Port = uint16(p)
+			if p, ok := scanUint16(line[7:]); ok {
+				rtcpStream.Dst.Port = p
 			}
 		}
 	}

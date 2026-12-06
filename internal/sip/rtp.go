@@ -329,7 +329,13 @@ func formatClockRate(format string) uint32 {
 	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
 		end++
 	}
-	n, _ := strconv.Atoi(rest[:end])
+	if end == 0 {
+		return 0
+	}
+	n, err := strconv.ParseUint(rest[:end], 10, 32)
+	if err != nil {
+		return 0
+	}
 	return uint32(n)
 }
 

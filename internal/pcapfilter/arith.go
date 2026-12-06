@@ -267,10 +267,18 @@ func (p *parser) parseArithUnary() (interface{}, error) {
 			if err != nil {
 				return nil, err
 			}
-			if n != 1 && n != 2 && n != 4 {
+			// Assign a constant. n is a uint32 from ParseUint, and int is
+			// narrower than uint32 on 32-bit platforms.
+			switch n {
+			case 1:
+				size = 1
+			case 2:
+				size = 2
+			case 4:
+				size = 4
+			default:
 				return nil, fmt.Errorf("data size must be 1, 2, or 4")
 			}
-			size = int(n)
 		}
 		if !p.next().is("]") {
 			return nil, fmt.Errorf("syntax error: missing ']'")
