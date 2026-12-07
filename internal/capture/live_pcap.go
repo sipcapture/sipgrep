@@ -154,7 +154,20 @@ func compileBPF(link int, expr string) (bpfMatcher, error) {
 		// layers.LinkType is a uint8: libpcap would get a wrong link type
 		return compileGoBPF(link, expr)
 	}
-	return pcap.NewBPF(layers.LinkType(link), MaximumSnaplen, expr)
+	dlt := link
+	if dlt == ltRaw {
+		dlt = dltRaw // libpcap takes the DLT, not the file's LINKTYPE_RAW
+	}
+	m, err := pcap.NewBPF(layers.LinkType(dlt), MaximumSnaplen, expr)
+	if err != nil {
+		// e.g. "vlan" on Linux cooked captures, which libpcap refuses and
+		// the Go filter compiler handles
+		if gm, gerr := compileGoBPF(link, expr); gerr == nil {
+			return gm, nil
+		}
+		return nil, err
+	}
+	return m, nil
 }
 
 // captureStats returns the packets received and dropped as libpcap reports
