@@ -225,7 +225,8 @@ func tlsEnabled() bool {
 }
 
 // ngSecretsReader passes a pcapng stream through unchanged while it
-// collects the TLS key log of Decryption Secrets Blocks
+// collects the TLS key log of Decryption Secrets Blocks and the link type of
+// each interface (gopacket truncates link types above 255)
 type ngSecretsReader struct {
 	r     io.Reader
 	order binary.ByteOrder
@@ -234,16 +235,25 @@ type ngSecretsReader struct {
 	body  []byte // body of the current secrets block
 	dsb   bool
 	bad   bool
+	// first is the link type of the first Interface Description Block, -1
+	// before one is read
+	first int
+	// wide are the link types above 255 of the interfaces read so far, by
+	// their lower byte (what gopacket keeps)
+	wide  map[int]int
+	idb   []byte // first bytes of the current IDB body
+	inIDB bool
 }
 
 const (
 	ngBlockSHB     = 0x0A0D0D0A
+	ngBlockIDB     = 0x00000001
 	ngBlockDSB     = 0x0000000A
 	ngSecretsTLSKL = 0x544c534b // "TLSK"
 )
 
-func newNgSecretsReader(r io.Reader) io.Reader {
-	return &ngSecretsReader{r: r, order: binary.LittleEndian}
+func newNgSecretsReader(r io.Reader) *ngSecretsReader {
+	return &ngSecretsReader{r: r, order: binary.LittleEndian, first: -1}
 }
 
 func (s *ngSecretsReader) Read(p []byte) (int, error) {
@@ -289,6 +299,8 @@ func (s *ngSecretsReader) feed(b []byte) {
 			}
 			s.skip = total - len(s.hdr)
 			s.dsb = typ == ngBlockDSB
+			s.inIDB = typ == ngBlockIDB
+			s.idb = s.idb[:0]
 			s.body = s.body[:0]
 			s.hdr = s.hdr[:0]
 			continue
@@ -300,12 +312,42 @@ func (s *ngSecretsReader) feed(b []byte) {
 		if s.dsb && len(s.body)+take <= 1<<24 {
 			s.body = append(s.body, b[:take]...)
 		}
+		if s.inIDB && len(s.idb) < 2 {
+			n := 2 - len(s.idb)
+			if n > take {
+				n = take
+			}
+			s.idb = append(s.idb, b[:n]...)
+		}
 		b = b[take:]
 		s.skip -= take
 		if s.skip == 0 && s.dsb {
 			s.secretsBlock(s.body)
 		}
+		if s.skip == 0 && s.inIDB && len(s.idb) == 2 {
+			link := int(s.order.Uint16(s.idb))
+			if s.first < 0 {
+				s.first = link
+			}
+			if link > 0xff {
+				if s.wide == nil {
+					s.wide = map[int]int{}
+				}
+				s.wide[link&0xff] = link
+			}
+		}
 	}
+}
+
+// linkType returns the link type of an interface from the one gopacket
+// truncated to a byte
+func (s *ngSecretsReader) linkType(truncated int) int {
+	if s != nil {
+		if l, ok := s.wide[truncated]; ok {
+			return l
+		}
+	}
+	return untruncLinkType(truncated)
 }
 
 // secretsBlock handles a Decryption Secrets Block body (without the

@@ -97,7 +97,7 @@ func openPcap(dev string, bufferMB int) (*pcapHandle, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	return &pcapHandle{h}, int(h.LinkType()), nil
+	return &pcapHandle{h}, untruncLinkType(int(h.LinkType())), nil
 }
 
 // activateLive opens dev with a buffer of the given bytes (0 = libpcap
@@ -148,6 +148,10 @@ func isTimeout(err error) bool {
 // it when it can't be loaded (Windows without Npcap)
 func compileBPF(link int, expr string) (bpfMatcher, error) {
 	if loadPcap() != nil {
+		return compileGoBPF(link, expr)
+	}
+	if link > 0xff {
+		// layers.LinkType is a uint8: libpcap would get a wrong link type
 		return compileGoBPF(link, expr)
 	}
 	return pcap.NewBPF(layers.LinkType(link), MaximumSnaplen, expr)

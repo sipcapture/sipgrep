@@ -176,3 +176,22 @@ func firstLines(s string, n int) string {
 	}
 	return strings.Join(l, "\n")
 }
+
+// Linux cooked v2 captures (link type 276, tcpdump -i any) give the same
+// output as the cooked v1 capture they were made from
+func TestSLL2Files(t *testing.T) {
+	td := filepath.Join("..", "..", "testdata")
+	run := func(file string) string {
+		out := runCLI(t, "-I", filepath.Join(td, file), "-C", ".")
+		return strings.ReplaceAll(out, file, "FILE")
+	}
+	want := run("sll.pcap")
+	if !strings.Contains(want, "INVITE sip:") {
+		t.Fatalf("no SIP in sll.pcap output:\n%s", firstLines(want, 10))
+	}
+	for _, f := range []string{"sll2.pcap", "sll2.pcapng"} {
+		if got := run(f); got != want {
+			t.Errorf("%s output differs from sll.pcap; first lines:\n%s", f, firstLines(got, 10))
+		}
+	}
+}

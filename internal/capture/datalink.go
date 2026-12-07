@@ -20,6 +20,8 @@
 
 package capture
 
+import "encoding/binary"
+
 // Datalink types (pcap DLT_* and file LINKTYPE_* values)
 const (
 	dltNull      = 0
@@ -77,4 +79,34 @@ func DatalinkSize(link int) int {
 		return 24
 	}
 	return -1
+}
+
+// pcapLinkType returns the link type of a classic pcap file header (24
+// bytes), or -1 when it isn't one. gopacket keeps link types in a uint8, so
+// LINKTYPE_LINUX_SLL2 (276) reads as 20 through it: the header is read here.
+func pcapLinkType(hdr []byte) int {
+	if len(hdr) < 24 {
+		return -1
+	}
+	var order binary.ByteOrder
+	switch binary.LittleEndian.Uint32(hdr) {
+	case 0xa1b2c3d4, 0xa1b23c4d:
+		order = binary.LittleEndian
+	case 0xd4c3b2a1, 0x4d3cb2a1:
+		order = binary.BigEndian
+	default:
+		return -1
+	}
+	// the upper bits hold the FCS length, the link type is the lower 16 bits
+	return int(order.Uint32(hdr[20:]) & 0xffff)
+}
+
+// untruncLinkType restores a link type that went through gopacket's uint8
+// layers.LinkType. 20 is not an assigned link type: it is 276
+// (LINKTYPE_LINUX_SLL2) truncated.
+func untruncLinkType(link int) int {
+	if link == dltLinuxSLL2&0xff {
+		return dltLinuxSLL2
+	}
+	return link
 }

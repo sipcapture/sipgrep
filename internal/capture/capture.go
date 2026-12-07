@@ -38,7 +38,6 @@ import (
 	"sync/atomic"
 
 	"github.com/google/gopacket"
-	"github.com/google/gopacket/layers"
 	"github.com/google/gopacket/pcapgo"
 
 	"github.com/sipcapture/sipgrep/internal/media"
@@ -106,6 +105,7 @@ type Source struct {
 	device   string
 	reader   packetReader
 	ngReader *pcapgo.NgReader
+	ngBlocks *ngSecretsReader
 	live     liveHandle
 	bpf      bpfMatcher
 	closer   io.Closer
@@ -258,22 +258,32 @@ func Offline(infile string) error {
 	peek, _ := r.(*bufio.Reader).Peek(4)
 	if len(peek) == 4 && binary.LittleEndian.Uint32(peek) == 0x0A0D0D0A {
 		// TLS secrets embedded in the file are added to the key log
-		ng, err := pcapgo.NewNgReader(newNgSecretsReader(r), pcapgo.DefaultNgReaderOptions)
+		blocks := newNgSecretsReader(r)
+		// interfaces of different link types are read (e.g. Ethernet and SLL2)
+		ng, err := pcapgo.NewNgReader(blocks, pcapgo.NgReaderOptions{WantMixedLinkType: true})
 		if err != nil {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
 		}
 		s.reader = zeroCopyReader{ng}
 		s.ngReader = ng
-		s.link = int(ng.LinkType())
+		s.ngBlocks = blocks
+		// the reader looks ahead, so the first interface is usually known
+		if s.link = blocks.first; s.link < 0 {
+			s.link = dltEN10MB
+		}
 	} else {
+		hdr, _ := r.(*bufio.Reader).Peek(24)
+		link := pcapLinkType(hdr)
 		pr, err := pcapgo.NewReader(r)
 		if err != nil {
 			f.Close()
 			return fmt.Errorf("Couldn't open pcap file %s: %v", infile, err)
 		}
 		s.reader = zeroCopyReader{pr}
-		s.link = int(pr.LinkType())
+		if s.link = link; s.link < 0 {
+			s.link = untruncLinkType(int(pr.LinkType()))
+		}
 	}
 	s.closer = closers
 	s.infile = infile
@@ -329,9 +339,9 @@ func (s *Source) readFrame() (frame, bool) {
 			mDeviceBytes.Add(uint64(ci.Length))
 		}
 		link, linkHL := s.link, s.linkHL
-		if s.ngReader != nil && ci.InterfaceIndex > 0 {
+		if s.ngReader != nil {
 			if iface, err := s.ngReader.Interface(ci.InterfaceIndex); err == nil {
-				link = int(iface.LinkType)
+				link = s.ngBlocks.linkType(int(iface.LinkType))
 				if linkHL = DatalinkSize(link); linkHL < 0 {
 					continue
 				}
@@ -464,6 +474,10 @@ func networkOffset(raw []byte, link, linkHL int) int {
 		}
 	case dltLinuxSLL:
 		if len(raw) >= 20 && be16(raw[14:]) == 0x8100 {
+			linkHL += 4
+		}
+	case dltLinuxSLL2:
+		if len(raw) >= 24 && be16(raw) == 0x8100 {
 			linkHL += 4
 		}
 	}
@@ -641,6 +655,9 @@ func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) 
 		}
 	}
 	if link == dltLinuxSLL && caplen >= 16 && be16(data[14:]) == 0x8100 {
+		linkHL += 4
+	}
+	if link == dltLinuxSLL2 && caplen >= 20 && be16(data) == 0x8100 {
 		linkHL += 4
 	}
 	if link == dltNFLog {
@@ -1505,7 +1522,7 @@ func OpenDumper(path string, link int) (*Dumper, error) {
 	}
 	d.bw = bufio.NewWriter(w)
 	d.w = pcapgo.NewWriter(d.bw)
-	if err := d.w.WriteFileHeader(MaximumSnaplen, layersLinkType(link)); err != nil {
+	if err := writePcapHeader(d.bw, MaximumSnaplen, link); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -1553,6 +1570,15 @@ func (d *Dumper) writeDecrypted(pkt *packet.Packet) bool {
 			proto = 0x86dd
 		}
 		binary.BigEndian.PutUint16(hdr[14:], proto)
+	case dltLinuxSLL2:
+		hdr = make([]byte, 20)
+		proto := uint16(0x0800)
+		if isIPv6Pair(pkt.Src, pkt.Dst) {
+			proto = 0x86dd
+		}
+		binary.BigEndian.PutUint16(hdr, proto)
+		hdr[9] = 1  // ARPHRD_ETHER
+		hdr[10] = 4 // sent by us
 	case dltRaw, dltRawAlt, ltRaw:
 	default:
 		return false
@@ -1595,4 +1621,15 @@ func (d *Dumper) Close() {
 	d.f.Close()
 }
 
-func layersLinkType(link int) layers.LinkType { return layers.LinkType(link) }
+// writePcapHeader writes a classic pcap file header with microsecond
+// timestamps (as pcapgo.Writer does, which can't write link types above 255)
+func writePcapHeader(w io.Writer, snaplen uint32, link int) error {
+	var buf [24]byte
+	binary.LittleEndian.PutUint32(buf[0:], 0xa1b2c3d4)
+	binary.LittleEndian.PutUint16(buf[4:], 2)
+	binary.LittleEndian.PutUint16(buf[6:], 4)
+	binary.LittleEndian.PutUint32(buf[16:], snaplen)
+	binary.LittleEndian.PutUint32(buf[20:], uint32(link))
+	_, err := w.Write(buf[:])
+	return err
+}
