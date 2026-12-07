@@ -71,6 +71,7 @@ func TestMatch(t *testing.T) {
 		{"dst port 5080", true, true, false},
 		{"port 1 or 2 or 5080", true, true, false},
 		{"portrange 5000-5070", true, true, false},
+		{"portrange 5060", true, true, false},
 		{"host 10.0.0.1", true, false, true},
 		{"src host 10.0.0.2", false, false, false},
 		{"host 2001:db8::2", false, true, false},

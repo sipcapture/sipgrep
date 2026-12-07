@@ -53,6 +53,8 @@ func TestTextDump(t *testing.T) {
 		{"ipv6frag", []string{"-I", "ipv6frag.pcap"}},
 		{"rtp", []string{"-I", "rtp.pcap"}},
 		{"sll", []string{"-I", "sll.pcap"}},
+		{"sll", []string{"-I", "sll2.pcap"}},
+		{"sll", []string{"-I", "sll2.pcapng"}},
 		{"tcp", []string{"-I", "tcp.pcap"}},
 		{"ws", []string{"-I", "ws.pcap"}},
 		{"vlan", []string{"-I", "vlan.pcap"}},

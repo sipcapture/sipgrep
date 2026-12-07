@@ -329,6 +329,15 @@ func parseNum(s string) (uint32, bool) {
 // nl returns the offset of the network layer header
 func (p *parser) nl() uint32 { return p.link.netOff + p.shift }
 
+// sll2Proto returns the offset of the protocol of a Linux cooked v2 frame:
+// at the start of the header, or after the last VLAN tag behind it
+func (p *parser) sll2Proto() uint32 {
+	if p.shift == 0 {
+		return 0
+	}
+	return 18 + p.shift
+}
+
 // linkProto tests the network protocol (ethertype) of the packet
 func (p *parser) linkProto(et uint32) node {
 	switch p.link.kind {
@@ -337,7 +346,7 @@ func (p *parser) linkProto(et uint32) node {
 	case kSLL:
 		return cmp(14+p.shift, 2, bpf.JumpEqual, et)
 	case kSLL2:
-		return cmp(0, 2, bpf.JumpEqual, et)
+		return cmp(p.sll2Proto(), 2, bpf.JumpEqual, et)
 	case kCooked:
 		return test([]bpf.Instruction{bpf.LoadExtension{Num: bpf.ExtProto}}, bpf.JumpEqual, et)
 	case kIPv4:
@@ -437,12 +446,19 @@ func (p *parser) vlan() (node, error) {
 		off = 12 + p.shift
 	case kSLL:
 		off = 14 + p.shift
+	case kSLL2:
+		off = p.sll2Proto()
 	default:
 		return nil, fmt.Errorf("vlan is not supported on this link type")
 	}
+	tci := off + 2
+	if p.link.kind == kSLL2 && p.shift == 0 {
+		// the protocol is at the start of the header, the tag after it
+		tci = 20
+	}
 	n := or(cmp(off, 2, bpf.JumpEqual, 0x8100), cmp(off, 2, bpf.JumpEqual, 0x88a8), cmp(off, 2, bpf.JumpEqual, 0x9100))
 	if id != nil {
-		n = and(n, cmpMask(off+2, 2, 0x0fff, *id))
+		n = and(n, cmpMask(tci, 2, 0x0fff, *id))
 	}
 	p.shift += 4
 	return n, nil
@@ -671,7 +687,11 @@ func (p *parser) port(q qual, id string) (node, error) {
 	var err error
 	if q.typ == "portrange" {
 		i := strings.LastIndexByte(id, '-')
-		if i <= 0 {
+		if i < 0 {
+			// one port, as libpcap allows
+			id, i = id+"-"+id, len(id)
+		}
+		if i == 0 {
 			return nil, fmt.Errorf("bad port range '%s'", id)
 		}
 		if lo, err = lookupPort(id[:i]); err != nil {
