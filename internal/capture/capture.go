@@ -690,6 +690,7 @@ func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) 
 		ip6More, ip6Frag6 bool
 	)
 	size := caplen - linkHL
+	parsed := false
 	for size >= 20 {
 		ip := data[linkHL:]
 		ipVer = int(ip[0] >> 4)
@@ -757,7 +758,12 @@ func (s *Source) reasmIP(hdr packet.CaptureInfo, data []byte, link, linkHL int) 
 			size = caplen - linkHL
 			continue
 		}
+		parsed = true
 		break
+	}
+	if !parsed {
+		// a tunnel whose inner packet is too short for an IP header
+		return nil, nil
 	}
 	if caplen > MaxCaptureLen {
 		return nil, nil
