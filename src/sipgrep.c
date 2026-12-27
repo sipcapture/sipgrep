@@ -806,6 +806,17 @@ create_dump (unsigned int now)
   }
 }
 
+/*
+ * Copy a transport header out of the packet. The part that was not captured
+ * is zeroed, so its fields can be read whatever the captured length is.
+ */
+static void
+copy_header (void *hdr, size_t hdr_size, const unsigned char *l4, uint32_t l4_len)
+{
+  memset (hdr, 0, hdr_size);
+  memcpy (hdr, l4, l4_len < hdr_size ? l4_len : hdr_size);
+}
+
 void
 process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 {
@@ -826,33 +837,54 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
   uint32_t frag_id = 0;
 
 
-  char ip_src[INET6_ADDRSTRLEN + 1], ip_dst[INET6_ADDRSTRLEN + 1];
+  char ip_src[INET6_ADDRSTRLEN + 1] = "", ip_dst[INET6_ADDRSTRLEN + 1] = "";
 
   unsigned char *data, *datatcp;
+  unsigned char *l4;		/* transport header */
+  uint32_t l4_len;		/* captured bytes from l4 on */
   uint32_t len = h->caplen;
 
 #if defined(DLT_IEEE802_11_RADIO)
   if (radiotap_present) {
-    uint16_t radio_len = ((struct SIPGREP_rtaphdr_t *) (p))->it_len;
+    uint16_t radio_len;
+
+    if (len < sizeof (struct SIPGREP_rtaphdr_t))
+      return;
+    radio_len = ((struct SIPGREP_rtaphdr_t *) (p))->it_len;
+    if (radio_len > len)
+      return;
     ip4_pkt = (struct ip *) (p + link_offset + radio_len);
+#if USE_IPv6
+    ip6_pkt = (struct ip6_hdr *) ip4_pkt;
+#endif
     len -= radio_len;
   }
 #endif
 
+  /* the packet ends inside the smallest IP header */
+  if (len < link_offset + sizeof (struct ip))
+    return;
 
   u_char *packet = NULL;
   if (reasm != NULL) {
     unsigned new_len;
-    u_char *new_p = malloc (len - link_offset - ((ntohs ((uint16_t) * (p + 12)) == 0x8100) ? 4 : 0));
-    memcpy (new_p, ip4_pkt, len - link_offset - ((ntohs ((uint16_t) * (p + 12)) == 0x8100) ? 4 : 0));
-    packet =
-      reasm_ip_next (reasm, new_p,
-		     len - link_offset - ((ntohs ((uint16_t) * (p + 12)) == 0x8100) ? 4 : 0), (reasm_time_t) 1000000UL * h->ts.tv_sec + h->ts.tv_usec, &new_len);
+    unsigned ip_len = len - link_offset;
+
+    if (h->caplen >= 14 && p[12] == 0x81) {	/* 802.1Q tag */
+      if (ip_len < 4 + sizeof (struct ip))
+	return;
+      ip_len -= 4;
+    }
+
+    u_char *new_p = malloc (ip_len);
+    if (new_p == NULL)
+      return;
+    memcpy (new_p, ip4_pkt, ip_len);
+    packet = reasm_ip_next (reasm, new_p, ip_len, (reasm_time_t) 1000000UL * h->ts.tv_sec + h->ts.tv_usec, &new_len);
     if (packet == NULL)
       return;
-    len = new_len + link_offset + ((ntohs ((uint16_t) * (packet + 12)) == 0x8100) ? 4 : 0);
-    h->len = new_len;
-    h->caplen = new_len;
+    /* h keeps describing p: -O writes h->caplen bytes from it */
+    len = new_len + link_offset;
 
     ip4_pkt = (struct ip *) packet;
 #if USE_IPv6
@@ -862,6 +894,13 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 
 
   ip_ver = ip4_pkt->ip_v;
+
+#if USE_IPv6
+  if (ip_ver == 6 && len < link_offset + sizeof (struct ip6_hdr)) {
+    free (packet);
+    return;
+  }
+#endif
 
   switch (ip_ver) {
 
@@ -894,6 +933,11 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
       if (ip_proto == IPPROTO_FRAGMENT) {
 	struct ip6_frag *ip6_fraghdr;
 
+	if (len < link_offset + ip_hl + sizeof (struct ip6_frag)) {
+	  free (packet);
+	  return;
+	}
+
 	ip6_fraghdr = (struct ip6_frag *) ((unsigned char *) (ip6_pkt) + ip_hl);
 	ip_hl += sizeof (struct ip6_frag);
 	ip_proto = ip6_fraghdr->ip6f_nxt;
@@ -910,6 +954,14 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 #endif
   }
 
+  if (len < link_offset + ip_hl) {
+    free (packet);
+    return;
+  }
+
+  l4 = (unsigned char *) (ip4_pkt) + ip_hl;
+  l4_len = len - link_offset - ip_hl;
+
   if (quiet < 1) {
     printf ("#");
     fflush (stdout);
@@ -918,10 +970,21 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
   switch (ip_proto) {
   case IPPROTO_TCP:
     {
-      struct tcphdr *tcp_pkt = (struct tcphdr *) ((unsigned char *) (ip4_pkt) + ip_hl);
-      uint16_t tcphdr_offset = (frag_offset) ? 0 : (tcp_pkt->th_off * 4);
+      struct tcphdr tcp_hdr, *tcp_pkt = &tcp_hdr;
+      uint16_t tcphdr_offset;
 
-      data = (unsigned char *) (tcp_pkt) + tcphdr_offset;
+      /* the packet ends inside the TCP header */
+      if (!frag_offset && l4_len < sizeof (tcp_hdr))
+	break;
+
+      copy_header (&tcp_hdr, sizeof (tcp_hdr), l4, l4_len);
+      tcphdr_offset = (frag_offset) ? 0 : (tcp_pkt->th_off * 4);
+
+      /* the same, inside the TCP options */
+      if (tcphdr_offset > l4_len)
+	break;
+
+      data = l4 + tcphdr_offset;
       len -= link_offset + ip_hl + tcphdr_offset;
 
       if ((int32_t) len < 0)
@@ -931,6 +994,7 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 
 			unsigned new_len;
 			u_char *new_p_2 = malloc(len+10);
+			if (new_p_2 == NULL) break;
 			memcpy(new_p_2, data, len);
 	
 			if((tcp_pkt->th_flags & TH_PUSH)) psh = 1;
@@ -942,14 +1006,14 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 	                datatcp = tcpreasm_ip_next_tcp(tcpreasm, new_p_2, len , (tcpreasm_time_t) 1000000UL * h->ts.tv_sec + h->ts.tv_usec, &new_len, &ip4_pkt->ip_src, &ip4_pkt->ip_dst, ntohs(tcp_pkt->th_sport), ntohs(tcp_pkt->th_dport), psh);
 
 
-        	        if (datatcp == NULL) return;
+        	        if (datatcp == NULL) break;
         	                	        
 	                len = new_len;
 	            
 	                if(debug)     
 	                {
 	                    printf("========================================================\n");
-	                    printf("COMPLETE TCP DEFRAG: LEN[%d], PACKET:[%s]\n", len, datatcp);
+	                    printf("COMPLETE TCP DEFRAG: LEN[%d], PACKET:[%.*s]\n", len, (int) len, datatcp);
 	                    printf("========================================================\n");
                         }
 
@@ -971,10 +1035,14 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 
   case IPPROTO_UDP:
     {
-      struct udphdr *udp_pkt = (struct udphdr *) ((unsigned char *) (ip4_pkt) + ip_hl);
+      struct udphdr udp_hdr, *udp_pkt = &udp_hdr;
       uint16_t udphdr_offset = (frag_offset) ? 0 : sizeof (*udp_pkt);
 
-      data = (unsigned char *) (udp_pkt) + udphdr_offset;
+      if (l4_len < udphdr_offset)
+	break;
+
+      copy_header (&udp_hdr, sizeof (udp_hdr), l4, l4_len);
+      data = l4 + udphdr_offset;
       len -= link_offset + ip_hl + udphdr_offset;
 
       if ((int32_t) len < 0)
@@ -992,10 +1060,14 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 
   case IPPROTO_ICMP:
     {
-      struct icmp *icmp4_pkt = (struct icmp *) ((unsigned char *) (ip4_pkt) + ip_hl);
+      struct icmp icmp4_hdr, *icmp4_pkt = &icmp4_hdr;
       uint16_t icmp4hdr_offset = (frag_offset) ? 0 : 4;
 
-      data = (unsigned char *) (icmp4_pkt) + icmp4hdr_offset;
+      if (l4_len < icmp4hdr_offset)
+	break;
+
+      copy_header (&icmp4_hdr, sizeof (icmp4_hdr), l4, l4_len);
+      data = l4 + icmp4hdr_offset;
       len -= link_offset + ip_hl + icmp4hdr_offset;
 
       if ((int32_t) len < 0)
@@ -1008,10 +1080,14 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 #if USE_IPv6
   case IPPROTO_ICMPV6:
     {
-      struct icmp6_hdr *icmp6_pkt = (struct icmp6_hdr *) ((unsigned char *) (ip6_pkt) + ip_hl);
+      struct icmp6_hdr icmp6_hdr, *icmp6_pkt = &icmp6_hdr;
       uint16_t icmp6hdr_offset = (frag_offset) ? 0 : 4;
 
-      data = (unsigned char *) (icmp6_pkt) + icmp6hdr_offset;
+      if (l4_len < icmp6hdr_offset)
+	break;
+
+      copy_header (&icmp6_hdr, sizeof (icmp6_hdr), l4, l4_len);
+      data = l4 + icmp6hdr_offset;
       len -= link_offset + ip_hl + ntohs (ip6_pkt->ip6_plen) + icmp6hdr_offset;
 
       if ((int32_t) len < 0)
@@ -1024,10 +1100,14 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 
   case IPPROTO_IGMP:
     {
-      struct igmp *igmp_pkt = (struct igmp *) ((unsigned char *) (ip4_pkt) + ip_hl);
+      struct igmp igmp_hdr, *igmp_pkt = &igmp_hdr;
       uint16_t igmphdr_offset = (frag_offset) ? 0 : 4;
 
-      data = (unsigned char *) (igmp_pkt) + igmphdr_offset;
+      if (l4_len < igmphdr_offset)
+	break;
+
+      copy_header (&igmp_hdr, sizeof (igmp_hdr), l4, l4_len);
+      data = l4 + igmphdr_offset;
       len -= link_offset + ip_hl + igmphdr_offset;
 
       if ((int32_t) len < 0)
@@ -1039,7 +1119,7 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 
   default:
     {
-      data = (unsigned char *) (ip4_pkt) + ip_hl;
+      data = l4;
       len -= link_offset + ip_hl;
 
       if ((int32_t) len < 0)
@@ -1209,6 +1289,32 @@ int check_exit_deadline (unsigned int now)
 }
 
 
+/* bytes the parsers may read after the position they are at */
+#define PARSE_LOOKAHEAD 64
+
+/*
+ * Return a copy of the payload followed by PARSE_LOOKAHEAD zero bytes. The
+ * buffer is reused by the next call.
+ */
+static unsigned char *
+terminated_copy (const unsigned char *data, uint32_t len)
+{
+  static unsigned char *buf = NULL;
+  static size_t buf_size = 0;
+  size_t need = (size_t) len + PARSE_LOOKAHEAD;
+
+  if (need > buf_size) {
+    unsigned char *n = realloc (buf, need);
+    if (n == NULL)
+      return NULL;
+    buf = n;
+    buf_size = need;
+  }
+  memcpy (buf, data, len);
+  memset (buf + len, 0, PARSE_LOOKAHEAD);
+  return buf;
+}
+
 void
 dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *data, uint32_t len, const char *ip_src, const char *ip_dst, uint16_t sport, uint16_t dport,
 	     uint8_t flags, uint16_t hdr_offset, uint8_t frag, uint16_t frag_offset, uint32_t frag_id, uint32_t ip_ver)
@@ -1218,7 +1324,8 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
   int now = (unsigned) time (NULL);
   unsigned char *d;
 
-  if (!isalpha (data[0])) {
+  /* without a payload data can point past the end of the packet */
+  if (len == 0 || !isalpha (data[0])) {
     return;
   }
 
@@ -1268,6 +1375,11 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
       clean_exit (0);
       return;          
   }
+
+  /* The SIP parsers and dump_byline() use string functions and look a few
+   * bytes ahead: give them a zero terminated copy with room for that. */
+  if (!(data = terminated_copy (data, len)))
+    return;
 
 
   // Loop until each and every byte of the message got parsed completely
@@ -1377,7 +1489,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
         	// Sip Message found, update hash table
         	if (psip.is_method == SIP_REPLY) 
         	{	// This is a response
-        	      if (!memcmp (psip.cseq_method, INVITE_METHOD, INVITE_LEN)) 
+        	      if (!strncmp (psip.cseq_method, INVITE_METHOD, INVITE_LEN)) 
         	      {
         	            switch (psip.reply / 100) 
         	            {
@@ -1517,7 +1629,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
             if (!s) 
             {
                 // Sip Message not found, add it to hash table
-                local_match = match_func (d, len);
+                local_match = match_func (d, len - (d - data));
                 if (local_match == 1 && !invert_match || local_match != invert_match) 
                 {
                     if (dialog_match) 
@@ -1526,7 +1638,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
                        {	  
                              if (!strcmp (psip.method, INVITE_METHOD)) 
                              {
-                                 s = (struct callid_table *) malloc (sizeof (struct callid_table));
+                                 s = (struct callid_table *) calloc (1, sizeof (struct callid_table));
                                  snprintf (s->callid, 256, "%s", callid);
                                  if (psip.from.len) snprintf (s->from, 256, "%.*s", psip.from.len, psip.from.s);
                                  if (psip.to.len) snprintf (s->to, 256, "%.*s", psip.to.len, psip.to.s);
@@ -1543,7 +1655,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
                               }
                               else if (!strcmp (psip.method, REGISTER_METHOD)) 
                               {
-                                    s = (struct callid_table *) malloc (sizeof (struct callid_table));
+                                    s = (struct callid_table *) calloc (1, sizeof (struct callid_table));
                                     snprintf (s->callid, 256, "%s", callid);                        
                                     if (psip.from.len) snprintf (s->from, 256, "%.*s", psip.from.len, psip.from.s);
                                     if (psip.to.len) snprintf (s->to, 256, "%.*s", psip.to.len, psip.to.s);
@@ -1560,7 +1672,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
                               }
                               else if (!strcmp (psip.method, NOTIFY_METHOD)) 
                               {
-                                    s = (struct callid_table *) malloc (sizeof (struct callid_table));
+                                    s = (struct callid_table *) calloc (1, sizeof (struct callid_table));
                                     snprintf (s->callid, 256, "%s", callid);
                                     if (psip.from.len) snprintf (s->from, 256, "%.*s", psip.from.len, psip.from.s);
                                     if (psip.to.len) snprintf (s->to, 256, "%.*s", psip.to.len, psip.to.s);
@@ -1577,7 +1689,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
                                 }
                                 else if (!strcmp (psip.method, OPTIONS_METHOD)) 
                                 {
-                                    s = (struct callid_table *) malloc (sizeof (struct callid_table));
+                                    s = (struct callid_table *) calloc (1, sizeof (struct callid_table));
                                     snprintf (s->callid, 256, "%s", callid);
                                     if (psip.from.len) snprintf (s->from, 256, "%.*s", psip.from.len, psip.from.s);
                                     if (psip.to.len) snprintf (s->to, 256, "%.*s", psip.to.len, psip.to.s);
@@ -1597,7 +1709,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
                                 }
                                 else if (!strcmp (psip.method, SUBSCRIBE_METHOD)) 
                                 {
-                                    s = (struct callid_table *) malloc (sizeof (struct callid_table));
+                                    s = (struct callid_table *) calloc (1, sizeof (struct callid_table));
                                     snprintf (s->callid, 256, "%s", callid);
                                     if (psip.from.len) snprintf (s->from, 256, "%.*s", psip.from.len, psip.from.s);
                                     if (psip.to.len) snprintf (s->to, 256, "%.*s", psip.to.len, psip.to.s);
@@ -1612,7 +1724,7 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
                                     s->termination_reason = 0;
                                 }
                                 else if (!strcmp (psip.method, PUBLISH_METHOD)) {
-                                      s = (struct callid_table *) malloc (sizeof (struct callid_table));
+                                      s = (struct callid_table *) calloc (1, sizeof (struct callid_table));
                                       snprintf (s->callid, 256, "%s", callid);
                                       if (psip.from.len) snprintf (s->from, 256, "%.*s", psip.from.len, psip.from.s);
                                       if (psip.to.len) snprintf (s->to, 256, "%.*s", psip.to.len, psip.to.s);
@@ -1641,6 +1753,10 @@ dump_packet (struct pcap_pkthdr *h, u_char * p, uint8_t proto, unsigned char *da
             /* check if we have more than one SIP message here */
             if(light_parse_message ( d, remaining_bytes, &bytes_parsed) == 1)
 	    {
+		/* no end of the headers: the rest is one message. Without this
+		 * the loop would never end. */
+		if (bytes_parsed == 0)
+		    bytes_parsed = remaining_bytes;
 		total_bytes_parsed += bytes_parsed;
 		remaining_bytes = len - total_bytes_parsed;
 	    }
