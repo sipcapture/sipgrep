@@ -479,6 +479,11 @@ func (c *tlsConn) processHandshake(frag []byte) error {
 			c.clientRandom = append([]byte(nil), body[2:34]...)
 			c.parseClientHello(body)
 		case hsServerHello:
+			if c.keysReady() {
+				// The keys belong to the negotiated cipher, and a real
+				// renegotiation is encrypted: this one is forged
+				break
+			}
 			if err := c.serverHello(body); err != nil {
 				return err
 			}

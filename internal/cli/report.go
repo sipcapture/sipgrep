@@ -20,7 +20,10 @@ package cli
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // updateStats accumulates the per-method/response counters of -z mode.
@@ -73,7 +76,7 @@ func (st *state) dumpStats(last, now int64) {
 		if st.json != nil {
 			st.json.write(statsJSON(last, now, row))
 		} else {
-			fmt.Printf("%d;%d;%s;%s;%s;%d;%d\n", last, now, row.key, row.orig, row.cseq, reqN, row.count)
+			fmt.Printf("%d;%d;%s;%s;%s;%d;%d\n", last, now, printable(row.key), printable(row.orig), printable(row.cseq), reqN, row.count)
 		}
 		delete(st.statTable, key)
 	}
@@ -86,13 +89,13 @@ func (st *state) printReport(d *dialog) {
 		return
 	}
 	now := timeNow().Unix()
-	fmt.Printf("%s-----------------------------------------------\nDialog finished: [%s]\n%s", st.color(cBMagen), d.callID, st.color(cReset))
+	fmt.Printf("%s-----------------------------------------------\nDialog finished: [%s]\n%s", st.color(cBMagen), printable(d.callID), st.color(cReset))
 	switch d.kind {
 	case "Call":
 		fmt.Printf("%sType: %sCall\n", st.color(cBGreen), st.color(cReset))
-		fmt.Printf("From: %s\n", d.from)
-		fmt.Printf("To: %s\n", d.to)
-		fmt.Printf("UAC: %s\n", d.ua)
+		fmt.Printf("From: %s\n", printable(d.from))
+		fmt.Printf("To: %s\n", printable(d.to))
+		fmt.Printf("UAC: %s\n", printable(d.ua))
 		fmt.Printf("CDR init ts: %d\n", d.cdrInit.Unix())
 		if !d.cdrRing.IsZero() {
 			fmt.Printf("CDR ringing ts: %d\n", d.cdrRing.Unix())
@@ -122,9 +125,9 @@ func (st *state) printReport(d *dialog) {
 		fmt.Printf("REASON: %s\n", reasonText(d))
 	case "Registration":
 		fmt.Printf("%sRegistration\n%s", st.color(cBBlue), st.color(cReset))
-		fmt.Printf("From: %s\n", d.from)
-		fmt.Printf("To: %s\n", d.to)
-		fmt.Printf("UAC: %s\n", d.ua)
+		fmt.Printf("From: %s\n", printable(d.from))
+		fmt.Printf("To: %s\n", printable(d.to))
+		fmt.Printf("UAC: %s\n", printable(d.ua))
 		fmt.Printf("CDR init ts: %d\n", d.cdrInit.Unix())
 		if d.registered {
 			fmt.Printf("CDR termination ts: %d\n", d.cdrConn.Unix())
@@ -161,6 +164,18 @@ func reasonText(d *dialog) string {
 	default:
 		return fmt.Sprintf("%d", d.termCode)
 	}
+}
+
+// printable replaces the control characters of a value taken from a message,
+// so it cannot send escape sequences to the terminal. Unlike sanitize it
+// keeps UTF-8 text.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			return '.'
+		}
+		return r
+	}, s)
 }
 
 // color returns the escape sequence, or nothing with -C.

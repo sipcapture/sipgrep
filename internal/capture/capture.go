@@ -924,10 +924,12 @@ func (s *Source) tcpAppend(r, pkt *packet.Packet, seq uint32, data []byte) int {
 		return tcpChanged
 	default:
 		// retransmitted data, maybe with new data at its end
-		if -d >= int32(len(data)) {
+		// (as int64: -d overflows an int32 when the segment is 2^31 away)
+		back := -int64(d)
+		if back >= int64(len(data)) {
 			return tcpUnchanged
 		}
-		data = data[-d:]
+		data = data[back:]
 	}
 	r.Payload = append(r.Payload, data...)
 	s.tcpDrain(r)
@@ -1024,7 +1026,8 @@ func (s *Source) tcpDrain(r *packet.Packet) {
 			}
 			s.tcpHeldSegs = append(s.tcpHeldSegs[:i], s.tcpHeldSegs[i+1:]...)
 			i--
-			if skip := int32(next - h.seq); skip < int32(len(h.data)) {
+			// as int64: 2^31 does not fit an int32
+			if skip := -int64(int32(h.seq - next)); skip < int64(len(h.data)) {
 				r.Payload = append(r.Payload, h.data[skip:]...)
 				found = true
 				break
