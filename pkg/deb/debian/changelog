@@ -1,3 +1,12 @@
+sipgrep (2.2.6) UNRELEASED; urgency=high
+
+  * Fix out-of-bounds reads on truncated and malformed packets
+    (GHSA-f2j9-vf5c-gx3w).
+  * Fix an endless loop with -m on a message without the end of its headers.
+  * Write complete packets with -O.
+
+ -- Alexandr Dubovikov <alexandr.dubovikov@gmail.com>  Sun, 27 Dec 2026 22:38:00 -0000
+
 sipgrep (2.2.5) UNRELEASED; urgency=medium
 
   * Reject IPv4 fragments whose total length is shorter than the header.
