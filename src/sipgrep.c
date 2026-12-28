@@ -870,7 +870,7 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
     unsigned new_len;
     unsigned ip_len = len - link_offset;
 
-    if (h->caplen >= 14 && p[12] == 0x81) {	/* 802.1Q tag */
+    if (link_offset == ETHHDR_SIZE && p[12] == 0x81) {	/* 802.1Q tag */
       if (ip_len < 4 + sizeof (struct ip))
 	return;
       ip_len -= 4;
