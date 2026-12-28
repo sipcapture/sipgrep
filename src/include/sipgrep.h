@@ -30,8 +30,10 @@
 
 #if USE_IPv6
 #define BPF_FILTER_IP       "(ip or ip6)"
+#define BPF_FILTER_FRAGMENT "(ip[6:2] & 0x3fff != 0 or ip6[6] = 44)"
 #else
 #define BPF_FILTER_IP       "(ip)"
+#define BPF_FILTER_FRAGMENT "ip[6:2] & 0x3fff != 0"
 #endif
 
 #define BPF_FILTER_OTHER    " and ( %s)"
@@ -40,7 +42,7 @@
 #define BPF_FILTER_PORTRANGE    " and ( portrange %s)"
 #define BPF_MAIN_PORTRANGE_FILTER    BPF_FILTER_IP BPF_FILTER_PORTRANGE
 
-#define BPF_DEFRAGMENTION_FILTER BPF_MAIN_PORTRANGE_FILTER " or (udp and ip[6:2] & 0x3fff != 0)"
+#define BPF_DEFRAGMENTION_FILTER BPF_MAIN_PORTRANGE_FILTER " or (udp and " BPF_FILTER_FRAGMENT ")"
 
 /* "vlan" moves the offsets of everything after it past the tag */
 #define BPF_VLAN_FILTER "(%s) or (vlan and (%s))"

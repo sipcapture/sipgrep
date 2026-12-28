@@ -20,6 +20,11 @@ def ip4(proto, payload, src=(10, 0, 0, 1), off=0):
         + bytes(src) + bytes((10, 0, 0, 2)) + payload
 
 
+def ip6_fragment(payload, off, more):
+    return struct.pack(">IHBB", 6 << 28, 8 + len(payload), 44, 64) + bytes(15) + b"\x01" + bytes(15) + b"\x02" \
+        + struct.pack(">BBHI", 17, 0, off | more, 1) + payload
+
+
 def udp(payload):
     return struct.pack(">HHHH", 40000, 5060, 8 + len(payload), 0) + payload
 
@@ -54,6 +59,7 @@ CASES = {
 }
 
 TEXT = udp(MSG.replace(b"Length: 0", b"Length: 7") + b"the end")
+LONG = udp(MSG[:-2].replace(b"Length: 0", b"Length: 7") + b"X: " + b"z" * 2000 + b"\r\n\r\nthe end")
 
 # the whole message must be shown: link type, frames
 WHOLE = {
@@ -61,6 +67,7 @@ WHOLE = {
     "no link header, source 129.0.0.1": (101, [ip4(17, TEXT, src=(129, 0, 0, 1))]),
     "cooked, padding 0x81": (113, [bytes(12) + b"\x81\x00\x08\x00" + ip4(17, TEXT)]),
     "VLAN tag": (1, [bytes(12) + b"\x81\x00\x00\x0a\x08\x00" + ip4(17, TEXT)]),
+    "IPv6 fragments": (101, [ip6_fragment(LONG[:1232], 0, 1), ip6_fragment(LONG[1232:], 1232, 0)]),
 }
 
 
@@ -93,6 +100,8 @@ def main():
             write_pcap(pcap, frames, link)
             r = subprocess.run([sipgrep, "-I", pcap], env=env, timeout=10,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            if name.startswith("IPv6") and b"ip6" not in r.stdout:
+                continue  # built without IPv6
             if b"the end" not in r.stdout:
                 failures += 1
                 print("FAIL: %s" % name)
