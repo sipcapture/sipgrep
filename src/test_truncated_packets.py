@@ -60,6 +60,7 @@ WHOLE = {
     # only Ethernet has the EtherType at offset 12, elsewhere 0x81 is not a VLAN tag
     "no link header, source 129.0.0.1": (101, [ip4(17, TEXT, src=(129, 0, 0, 1))]),
     "cooked, padding 0x81": (113, [bytes(12) + b"\x81\x00\x08\x00" + ip4(17, TEXT)]),
+    "VLAN tag": (1, [bytes(12) + b"\x81\x00\x00\x0a\x08\x00" + ip4(17, TEXT)]),
 }
 
 

@@ -515,7 +515,7 @@ main (int argc, char **argv)
 
     filter = get_filter_from_string (buf);
 
-    if (pcap_compile (pd, &pcapfilter, filter, 0, mask.s_addr)) {
+    if (compile_filter (filter)) {
       pcap_perror (pd, "pcap compile");
       clean_exit (-1);
     }
@@ -524,11 +524,11 @@ main (int argc, char **argv)
   else if (argv[optind]) {
     filter = get_filter_from_argv (&argv[optind]);
 
-    if (pcap_compile (pd, &pcapfilter, filter, 0, mask.s_addr)) {
+    if (compile_filter (filter)) {
       free (filter);
       filter = get_filter_from_argv (&argv[optind - 1]);
 
-      if (pcap_compile (pd, &pcapfilter, filter, 0, mask.s_addr)) {
+      if (compile_filter (filter)) {
 	pcap_perror (pd, "pcap compile");
 	clean_exit (-1);
       }
@@ -542,7 +542,7 @@ main (int argc, char **argv)
     //char *default_filter = BPF_FILTER_IP;
     filter = get_filter_from_portrange (portrange);
 
-    if (pcap_compile (pd, &pcapfilter, filter, 0, mask.s_addr)) {
+    if (compile_filter (filter)) {
       pcap_perror (pd, "pcap compile");
       clean_exit (-1);
     }
@@ -817,6 +817,17 @@ copy_header (void *hdr, size_t hdr_size, const unsigned char *l4, uint32_t l4_le
   memcpy (hdr, l4, l4_len < hdr_size ? l4_len : hdr_size);
 }
 
+/*
+ * 802.1Q, 802.1ad and the older 0x9100, the same types as "vlan" in a filter.
+ */
+static int
+is_vlan_tag (const u_char * type)
+{
+  uint16_t t = (type[0] << 8) | type[1];
+
+  return t == 0x8100 || t == 0x88a8 || t == 0x9100;
+}
+
 void
 process (u_char * d, struct pcap_pkthdr *h, u_char * p)
 {
@@ -861,6 +872,15 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
   }
 #endif
 
+  /* skip the VLAN tag, only Ethernet has it here */
+  if (link_offset == ETHHDR_SIZE && len >= ETHHDR_SIZE + VLANHDR_SIZE && is_vlan_tag (p + ETHHDR_SIZE - 2)) {
+    ip4_pkt = (struct ip *) (p + ETHHDR_SIZE + VLANHDR_SIZE);
+#if USE_IPv6
+    ip6_pkt = (struct ip6_hdr *) ip4_pkt;
+#endif
+    len -= VLANHDR_SIZE;
+  }
+
   /* the packet ends inside the smallest IP header */
   if (len < link_offset + sizeof (struct ip))
     return;
@@ -869,12 +889,6 @@ process (u_char * d, struct pcap_pkthdr *h, u_char * p)
   if (reasm != NULL) {
     unsigned new_len;
     unsigned ip_len = len - link_offset;
-
-    if (link_offset == ETHHDR_SIZE && p[12] == 0x81) {	/* 802.1Q tag */
-      if (ip_len < 4 + sizeof (struct ip))
-	return;
-      ip_len -= 4;
-    }
 
     u_char *new_p = malloc (ip_len);
     if (new_p == NULL)
@@ -2102,6 +2116,28 @@ get_filter_from_argv (char **argv)
 
   free (theirs);
   return mine;
+}
+
+/*
+ * Compile the filter, on Ethernet also for packets with a VLAN tag.
+ */
+int
+compile_filter (char *str)
+{
+  char *tagged;
+  int ret = -1;
+
+  if (str && pcap_datalink (pd) == DLT_EN10MB && (tagged = malloc (2 * strlen (str) + sizeof (BPF_VLAN_FILTER)))) {
+    sprintf (tagged, BPF_VLAN_FILTER, str, str);
+    ret = pcap_compile (pd, &pcapfilter, tagged, 0, mask.s_addr);
+    free (tagged);
+  }
+
+  /* not every filter can be used after "vlan" */
+  if (ret)
+    ret = pcap_compile (pd, &pcapfilter, str, 0, mask.s_addr);
+
+  return ret;
 }
 
 
