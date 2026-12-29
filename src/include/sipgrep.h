@@ -14,6 +14,7 @@
  */
 
 #define ETHHDR_SIZE 14
+#define VLANHDR_SIZE 4
 #define TOKENRING_SIZE 22
 #define PPPHDR_SIZE 4
 #define SLIPHDR_SIZE 16
@@ -29,8 +30,10 @@
 
 #if USE_IPv6
 #define BPF_FILTER_IP       "(ip or ip6)"
+#define BPF_FILTER_FRAGMENT "(ip[6:2] & 0x3fff != 0 or ip6[6] = 44)"
 #else
 #define BPF_FILTER_IP       "(ip)"
+#define BPF_FILTER_FRAGMENT "ip[6:2] & 0x3fff != 0"
 #endif
 
 #define BPF_FILTER_OTHER    " and ( %s)"
@@ -39,7 +42,10 @@
 #define BPF_FILTER_PORTRANGE    " and ( portrange %s)"
 #define BPF_MAIN_PORTRANGE_FILTER    BPF_FILTER_IP BPF_FILTER_PORTRANGE
 
-#define BPF_DEFRAGMENTION_FILTER BPF_MAIN_PORTRANGE_FILTER " or (udp and ip[6:2] & 0x3fff != 0)"
+#define BPF_DEFRAGMENTION_FILTER BPF_MAIN_PORTRANGE_FILTER " or (udp and " BPF_FILTER_FRAGMENT ")"
+
+/* "vlan" moves the offsets of everything after it past the tag */
+#define BPF_VLAN_FILTER "(%s) or (vlan and (%s))"
 
 #define WORD_REGEX "((^%s\\W)|(\\W%s$)|(\\W%s\\W))"
 
@@ -131,6 +137,7 @@ void print_time_diff    (struct pcap_pkthdr *);
 char *get_filter_from_string(char *);
 char *get_filter_from_argv  (char **);
 char *get_filter_from_portrange(char *);
+int compile_filter(char *);
 
 void create_dump(unsigned int now);
 
